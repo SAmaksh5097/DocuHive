@@ -1,0 +1,27 @@
+import { useRef, useState } from 'react'
+import { ArrowLeft, Check, Copy, FileText, FolderOpen, LayoutDashboard, Plus, Sparkles, Users } from 'lucide-react'
+import Brand from '../Brand.jsx'
+
+export default function RoomSidebar({ room, roomCode, displayName, onUpload, uploading }) {
+  const inputRef = useRef(null)
+  const [copied, setCopied] = useState(false)
+  const files = room.documents || room.files || []
+  const roomPeople = room.users || room.members || room.participants || []
+  const people = Array.isArray(roomPeople) && roomPeople.length ? roomPeople : [{ display_name: displayName || 'Guest' }]
+  const copyCode = async () => {
+    try { await navigator.clipboard.writeText(roomCode); setCopied(true); setTimeout(() => setCopied(false), 1600) } catch { setCopied(false) }
+  }
+  return <aside className="room-sidebar">
+    <div className="sidebar-brand-row"><Brand /><a href="/" className="icon-button" aria-label="Back home"><ArrowLeft size={18} /></a></div>
+    <div className="sidebar-room"><p className="eyebrow">YOUR ROOM</p><h1>{room.room_name || room.name || 'Study room'}</h1><div className="room-code-box"><div><span>ROOM CODE</span><strong>{roomCode}</strong></div><button onClick={copyCode} aria-label="Copy room code">{copied ? <Check size={15} /> : <Copy size={15} />}</button></div><p className="share-hint">Share this code with your group to bring them in.</p></div>
+    <div className="sidebar-content">
+    <section className="sidebar-overview"><div className="section-title"><span><LayoutDashboard size={15} /> OVERVIEW</span></div><p>{room.overview || 'A shared space for your group to study from the same documents.'}</p><div className="overview-stats"><span><Users size={13} /> {people.length} {people.length === 1 ? 'person' : 'people'}</span><span><FileText size={13} /> {files.length} {files.length === 1 ? 'document' : 'documents'}</span></div></section>
+    <section className="people-panel"><div className="section-title"><span><Users size={15} /> PEOPLE</span><span className="count-badge">{people.length}</span></div><div className="people-list">{people.map((person, index) => { const personName = typeof person === 'string' ? person : person.display_name || person.name || (person.email === localStorage.getItem('folio_email') ? displayName : 'Room member'); return <div className="person-row" key={person.id || person.email || `${personName}-${index}`}><span className="person-avatar">{personName[0]?.toUpperCase() || 'U'}</span><span>{personName}<small>{personName === displayName ? 'You' : 'In this room'}</small></span><i /></div> })}</div></section>
+    <div className="sidebar-section"><div className="section-title"><span><FolderOpen size={15} /> DOCUMENTS</span><span className="count-badge">{files.length}</span></div>
+      <input ref={inputRef} type="file" accept="application/pdf,.pdf" hidden onChange={(event) => { const file = event.target.files?.[0]; if (file) onUpload(file); event.target.value = '' }} />
+      <button className="upload-button" onClick={() => inputRef.current?.click()} disabled={uploading}><span className="upload-plus"><Plus size={17} /></span><span>{uploading ? 'Adding PDF…' : 'Add a PDF'}<small>Text-based PDF, up to 20 MB</small></span></button>
+      {files.length ? <div className="file-list">{files.map((file, i) => <div className="file-row" key={file.id || file.filename || file.name || i}><span className="pdf-icon"><FileText size={16} /></span><span className="file-name">{file.filename || file.name || 'Document.pdf'}<small>{file.page_count ? `${file.page_count} pages` : 'PDF document'}</small></span></div>)}</div> : <div className="empty-sources">Your shared reading<br />will show up here.</div>}
+    </div></div>
+    <div className="sidebar-bottom"><div className="sidebar-tip"><Sparkles size={14} /><span>Answers draw from documents added to this room.</span></div></div>
+  </aside>
+}
