@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
-import { ArrowLeft, Check, Copy, FileText, FolderOpen, LayoutDashboard, Plus, Sparkles, Users } from 'lucide-react'
+import { ArrowLeft, Check, Copy, FileText, FolderOpen, LayoutDashboard, Plus, Sparkles, Trash2, Users } from 'lucide-react'
 import Brand from '../Brand.jsx'
 
-export default function RoomSidebar({ room, roomCode, displayName, onUpload, uploading }) {
+export default function RoomSidebar({ room, roomCode, displayName, onUpload, onDeleteDocument, deletingDocumentId, uploading }) {
   const inputRef = useRef(null)
   const [copied, setCopied] = useState(false)
   const [clock, setClock] = useState(Date.now())
@@ -28,7 +28,7 @@ export default function RoomSidebar({ room, roomCode, displayName, onUpload, upl
     <div className="sidebar-section"><div className="section-title"><span><FolderOpen size={15} /> DOCUMENTS</span><span className="count-badge">{files.length}</span></div>
       <input ref={inputRef} type="file" accept="application/pdf,.pdf" hidden onChange={(event) => { const file = event.target.files?.[0]; if (file) onUpload(file); event.target.value = '' }} />
       <button className="upload-button" onClick={() => inputRef.current?.click()} disabled={uploading}><span className="upload-plus"><Plus size={17} /></span><span>{uploading ? 'Adding PDF…' : 'Add a PDF'}<small>Text-based PDF, up to 20 MB</small></span></button>
-      {files.length ? <div className="file-list">{files.map((file, i) => <div className="file-row" key={file.id || file.filename || file.file_name || file.name || i}><span className="pdf-icon"><FileText size={16} /></span><span className="file-name">{file.filename || file.file_name || file.name || 'Document.pdf'}<small>{file.status || (file.page_count ? `${file.page_count} pages` : 'PDF document')}</small></span></div>)}</div> : <div className="empty-sources">Your shared reading<br />will show up here.</div>}
+      {files.length ? <div className="file-list">{files.map((file, i) => { const fileId = file.id; const fileName = file.filename || file.file_name || file.name || 'Document.pdf'; return <div className="file-row" key={fileId || fileName || i}><span className="pdf-icon"><FileText size={16} /></span><span className="file-name">{fileName}<small>{file.status || (file.page_count ? `${file.page_count} pages` : 'PDF document')}</small></span><button className="delete-file-button" type="button" aria-label={`Delete ${fileName}`} title="Delete document" disabled={!fileId || deletingDocumentId === fileId || file.status === 'deleting'} onClick={() => { if (window.confirm(`Delete “${fileName}” and its indexed document data from this room?`)) onDeleteDocument(file) }}><Trash2 size={14} /></button></div> })}</div> : <div className="empty-sources">Your shared reading<br />will show up here.</div>}
     </div></div>
     <div className="sidebar-bottom"><div className="sidebar-tip"><Sparkles size={14} /><span>Answers draw from documents added to this room.</span></div></div>
   </aside>

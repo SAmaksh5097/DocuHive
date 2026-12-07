@@ -5,7 +5,7 @@ import { motion } from 'motion/react'
 import RoomSidebar from '../components/room/RoomSidebar.jsx'
 import ChatPanel from '../components/room/ChatPanel.jsx'
 import SiteFooter from '../components/SiteFooter.jsx'
-import { askQuestion, getErrorMessage, getRoom, getRoomEventsUrl, uploadDocument } from '../services/api.js'
+import { askQuestion, deleteDocument, getErrorMessage, getRoom, getRoomEventsUrl, uploadDocument } from '../services/api.js'
 import { getLocalRoom, removeLocalRoom, saveLocalRoom } from '../services/localRooms.js'
 
 export default function RoomPage({ theme, onToggleTheme }) {
@@ -17,6 +17,7 @@ export default function RoomPage({ theme, onToggleTheme }) {
   const [offline, setOffline] = useState(new URLSearchParams(window.location.search).get('offline') === '1')
   const [notice, setNotice] = useState('')
   const [uploading, setUploading] = useState(false)
+  const [deletingDocumentId, setDeletingDocumentId] = useState(null)
   const [sending, setSending] = useState(false)
   const [messages, setMessages] = useState([])
   const displayName = localStorage.getItem('folio_display_name') || 'Guest'
@@ -111,6 +112,25 @@ export default function RoomPage({ theme, onToggleTheme }) {
     }
     finally { setUploading(false) }
   }
+  const handleDeleteDocument = async (file) => {
+    const fileId = file.id
+    const fileName = file.file_name || file.filename || file.name || 'Document.pdf'
+    setDeletingDocumentId(fileId)
+    setNotice('')
+    try {
+      if (!offline) await deleteDocument(roomCode, fileId)
+      setRoom((current) => {
+        if (!current) return current
+        const documents = (current.documents || current.files || []).filter((item) => item.id !== fileId)
+        const updated = { ...current, documents }
+        if (offline) saveLocalRoom(updated)
+        return updated
+      })
+      setNotice(`${fileName} was deleted from this room.`)
+    } catch (requestError) {
+      setNotice(`Could not delete ${fileName}. ${getErrorMessage(requestError)}`)
+    } finally { setDeletingDocumentId(null) }
+  }
   const handleAsk = async (question) => {
     const userMessage = { role: 'user', content: question, id: `${Date.now()}-user` }
     setMessages((current) => [...current, userMessage]); setSending(true); setNotice('')
@@ -133,7 +153,7 @@ export default function RoomPage({ theme, onToggleTheme }) {
   const roomData = room || {}
   return <div className="room-page" id="top">
     <motion.div className="room-layout" initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ duration: .3 }}>
-      <RoomSidebar room={roomData} roomCode={roomCode.toUpperCase()} displayName={displayName} onUpload={handleUpload} uploading={uploading} />
+    <RoomSidebar room={roomData} roomCode={roomCode.toUpperCase()} displayName={displayName} onUpload={handleUpload} onDeleteDocument={handleDeleteDocument} deletingDocumentId={deletingDocumentId} uploading={uploading} />
       <main className="room-main"><ChatPanel roomName={roomData.room_name || roomData.name || 'this room'} messages={messages} onAsk={handleAsk} sending={sending} hasSources={(roomData.documents || roomData.files || []).length > 0} offline={offline} theme={theme} onToggleTheme={onToggleTheme} />{notice && <div className="toast-notice" role="status">{notice}<button onClick={() => setNotice('')} aria-label="Dismiss">×</button></div>}</main>
     </motion.div>
     <SiteFooter />

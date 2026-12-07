@@ -8,7 +8,7 @@ from pathlib import Path
 from fastapi import APIRouter, File, HTTPException, UploadFile, status
 
 from app.config import get_settings
-from app.database import require_rooms_collection
+from app.database import require_chunks_collection, require_rooms_collection
 from app.models import ChatRequest
 from app.redis_client import enqueue_pdf_job, publish_room_event
 from app.services.rag import answer_room_question
@@ -16,6 +16,7 @@ from app.services.rag import answer_room_question
 logger = logging.getLogger(__name__)
 router = APIRouter(tags=["documents and chat"])
 _SAFE_CODE = re.compile(r"^[A-Z0-9]{6}$")
+_SAFE_FILE_ID = re.compile(r"^[0-9a-f]{32}$")
 
 
 def _code_or_422(room_code: str) -> str:
@@ -91,6 +92,42 @@ async def upload_pdf(room_code: str, file: UploadFile = File(...), uploaded_by: 
 
     await publish_room_event(code, "file_queued", {"file_id": file_id, "file_name": original_name, "status": "queued"})
     return {"file_id": file_id, "file_name": original_name, "status": "queued", "job_id": job_id}
+
+
+@router.delete("/rooms/{room_code}/documents/{file_id}")
+async def delete_document(room_code: str, file_id: str):
+    code = _code_or_422(room_code)
+    if not _SAFE_FILE_ID.fullmatch(file_id):
+        raise HTTPException(status_code=422, detail="Document ID is invalid.")
+    rooms = _rooms()
+    chunks = require_chunks_collection()
+    room_filter = {"room_code": code, "expires_at": {"$gt": datetime.now(timezone.utc)}}
+    room = await rooms.find_one(room_filter, {"_id": 0, "uploaded_files.id": 1})
+    if room is None:
+        raise HTTPException(status_code=404, detail="Room not found or expired.")
+
+    file_filter = {"uploaded_files": {"$elemMatch": {"id": file_id, "status": {"$ne": "deleting"}}}}
+    marked = await rooms.update_one(
+        {**room_filter, **file_filter},
+        {"$set": {"uploaded_files.$.status": "deleting"}},
+    )
+    if not marked.matched_count:
+        raise HTTPException(status_code=404, detail="Document not found in this room.")
+
+    await chunks.delete_many({"room_code": code, "file_id": file_id})
+    await rooms.update_one(room_filter, {"$pull": {"uploaded_files": {"id": file_id}}})
+
+    upload_dir = Path(get_settings().upload_dir)
+    if not upload_dir.is_absolute():
+        upload_dir = Path(__file__).resolve().parents[2] / upload_dir
+    for path in upload_dir.glob(f"{code}_*_{file_id}.pdf"):
+        try:
+            await asyncio.to_thread(path.unlink, missing_ok=True)
+        except OSError:
+            logger.info("Temporary upload is still in use for deleted document %s", file_id)
+
+    await publish_room_event(code, "file_deleted", {"file_id": file_id})
+    return {"file_id": file_id, "deleted": True}
 
 
 @router.post("/rooms/{room_code}/chat")

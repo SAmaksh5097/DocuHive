@@ -182,9 +182,18 @@ body{background:var(--cream);color:var(--ink)}
 .room-validity span{color:#92998d;font:9px 'DM Mono',monospace;letter-spacing:1px}
 .room-validity strong{color:#344938;font-size:12px;font-weight:600}
 .room-validity small{color:#858d80;font-size:10px;line-height:1.45}
+.file-row{min-width:0}
+.file-name{flex:1;min-width:0}
+.delete-file-button{display:grid;place-items:center;width:25px;height:25px;flex:0 0 auto;border:0;border-radius:6px;background:transparent;color:#92998d;opacity:0;transition:opacity .15s,background .15s,color .15s}
+.file-row:hover .delete-file-button,.delete-file-button:focus-visible{opacity:1}
+.delete-file-button:hover:not(:disabled){background:#f6e9e5;color:#a85245}
+.delete-file-button:disabled{opacity:.35;cursor:wait}
 :root[data-theme='dark'] .room-validity{background:var(--surface-soft);border-color:var(--line)}
 :root[data-theme='dark'] .room-validity span,:root[data-theme='dark'] .room-validity small{color:var(--muted)}
 :root[data-theme='dark'] .room-validity strong{color:var(--ink)}
+:root[data-theme='dark'] .delete-file-button{color:var(--muted)}
+:root[data-theme='dark'] .delete-file-button:hover:not(:disabled){background:#422c2b;color:#ffb8a8}
+@media(max-width:760px){.room-sidebar{position:relative}.file-list{position:absolute;z-index:5;top:55px;left:10px;right:48px;max-height:130px;overflow:auto;margin:0;padding:5px;background:var(--surface);border:1px solid var(--line);border-radius:8px;box-shadow:0 6px 18px #0002}.delete-file-button{opacity:1}}
 html{scroll-behavior:smooth}
 .hero-section{min-height:calc(100vh - 78px);min-height:calc(100dvh - 78px)}
 @media(max-width:760px){.hero-section{min-height:calc(100vh - 66px);min-height:calc(100dvh - 66px)}}

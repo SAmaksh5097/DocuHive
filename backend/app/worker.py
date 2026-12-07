@@ -19,9 +19,12 @@ async def process_pdf_job(ctx: dict, room_code: str, file_id: str, file_path: st
     chunks_collection = require_chunks_collection()
     path = Path(file_path)
     try:
-        room = await rooms.find_one({"room_code": room_code}, {"_id": 0, "expires_at": 1})
+        room = await rooms.find_one({
+            "room_code": room_code,
+            "uploaded_files": {"$elemMatch": {"id": file_id, "status": {"$ne": "deleting"}}},
+        }, {"_id": 0, "expires_at": 1})
         if room is None or room.get("expires_at") is None or room["expires_at"] <= datetime.now(timezone.utc):
-            logger.info("Skipping PDF job for expired or deleted room %s", room_code)
+            logger.info("Skipping PDF job for expired room or deleted document %s/%s", room_code, file_id)
             return
         expires_at = room["expires_at"]
         await rooms.update_one(
@@ -39,9 +42,13 @@ async def process_pdf_job(ctx: dict, room_code: str, file_id: str, file_path: st
             raise RuntimeError(f"Embedding model must return {dimension}-dimensional vectors.")
 
         # Do not let a long-running ingestion recreate chunks after room expiry.
-        active_room = await rooms.find_one({"room_code": room_code, "expires_at": {"$gt": datetime.now(timezone.utc)}}, {"_id": 0, "room_code": 1})
+        active_room = await rooms.find_one({
+            "room_code": room_code,
+            "expires_at": {"$gt": datetime.now(timezone.utc)},
+            "uploaded_files": {"$elemMatch": {"id": file_id, "status": {"$ne": "deleting"}}},
+        }, {"_id": 0, "room_code": 1})
         if active_room is None:
-            logger.info("Discarding processed PDF because room %s expired", room_code)
+            logger.info("Discarding processed PDF because room %s or document %s was deleted", room_code, file_id)
             return
 
         now = datetime.now(timezone.utc)
@@ -59,14 +66,21 @@ async def process_pdf_job(ctx: dict, room_code: str, file_id: str, file_path: st
             for chunk, vector in zip(parsed, vectors, strict=True)
         ]
         await chunks_collection.insert_many(documents)
-        await rooms.update_one(
-            {"room_code": room_code, "uploaded_files.id": file_id},
+        completed = await rooms.update_one(
+            {
+                "room_code": room_code,
+                "uploaded_files": {"$elemMatch": {"id": file_id, "status": {"$ne": "deleting"}}},
+            },
             {"$set": {
                 "uploaded_files.$.status": "completed",
                 "uploaded_files.$.chunk_count": len(documents),
                 "uploaded_files.$.completed_at": datetime.now(timezone.utc),
             }},
         )
+        if not completed.matched_count:
+            await chunks_collection.delete_many({"room_code": room_code, "file_id": file_id})
+            logger.info("Discarded chunks because document %s was deleted during ingestion", file_id)
+            return
         await publish_room_event(room_code, "file_completed", {"file_id": file_id, "file_name": file_name, "status": "completed", "chunk_count": len(documents)})
         logger.info("Indexed %s chunks from %s for room %s", len(documents), file_name, room_code)
     except Exception as exc:

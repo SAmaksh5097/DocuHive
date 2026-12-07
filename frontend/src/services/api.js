@@ -42,6 +42,11 @@ export async function uploadDocument(roomCode, file) {
   return data
 }
 
+export async function deleteDocument(roomCode, fileId) {
+  const { data } = await api.delete(`/rooms/${encodeURIComponent(roomCode)}/documents/${encodeURIComponent(fileId)}`)
+  return data
+}
+
 export async function askQuestion(roomCode, question) {
   const { data } = await api.post(`/rooms/${encodeURIComponent(roomCode)}/chat`, { question })
   return data
