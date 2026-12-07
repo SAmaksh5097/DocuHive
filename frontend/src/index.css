@@ -189,3 +189,11 @@ html{scroll-behavior:smooth}
 .hero-section{min-height:calc(100vh - 78px);min-height:calc(100dvh - 78px)}
 @media(max-width:760px){.hero-section{min-height:calc(100vh - 66px);min-height:calc(100dvh - 66px)}}
 @media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}}
+
+.chat-text-size{display:flex;align-items:center;gap:3px;padding:2px;border:1px solid var(--line);border-radius:8px;color:var(--ink);font-size:10px}
+.chat-text-size button{width:28px;height:28px;display:grid;place-items:center;border:0;border-radius:5px;background:transparent;color:inherit}
+.chat-text-size button:hover:not(:disabled){background:var(--green-soft)}
+.chat-text-size output{min-width:32px;text-align:center;font-variant-numeric:tabular-nums}
+.chat-panel .message-content{font-size:var(--chat-font-size,12px)}
+.chat-panel .message-content code{font-size:.92em}
+.chat-panel .message-content h1,.chat-panel .message-content h2,.chat-panel .message-content h3{font-size:1.25em}
