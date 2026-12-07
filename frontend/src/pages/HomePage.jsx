@@ -1,18 +1,20 @@
 import { useNavigate } from 'react-router'
-import { ArrowDown, ArrowUpRight, FileText, Sparkles, Users } from 'lucide-react'
+import { ArrowDown, FileText, Sparkles, Users } from 'lucide-react'
 import { motion } from 'motion/react'
 import Brand from '../components/Brand.jsx'
 import CreateRoomCard from '../components/home/CreateRoomCard.jsx'
 import JoinRoomCard from '../components/home/JoinRoomCard.jsx'
+import SiteFooter from '../components/SiteFooter.jsx'
+import ThemeToggle from '../components/ThemeToggle.jsx'
 
-export default function HomePage() {
+export default function HomePage({ theme, onToggleTheme }) {
   const navigate = useNavigate()
   const continueWith = (action, value) => {
     const params = new URLSearchParams({ action, value })
     navigate(`/continue?${params.toString()}`)
   }
   return <div className="home-shell" id="top">
-    <header className="topbar"><Brand /><a className="top-link" href="#how-it-works">How it works <ArrowDown size={14} /></a></header>
+    <header className="topbar"><Brand /><div className="topbar-actions"><a className="top-link" href="#how-it-works">How it works <ArrowDown size={14} /></a><ThemeToggle theme={theme} onToggle={onToggleTheme} /></div></header>
     <main>
       <section className="hero-section">
         <motion.div className="hero-copy" initial={{ opacity: 0, y: 18 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: .55 }}>
@@ -27,26 +29,6 @@ export default function HomePage() {
       </section>
       <section className="how-section" id="how-it-works"><div><h2>Everything you need.<br /><span>Nothing in the way.</span></h2></div><div className="how-steps"><div className="how-step"><span>01</span><div><h3>Make it a room</h3><p>Name your space and share its code with your people.</p></div></div><div className="how-step"><span>02</span><div><h3>Bring the reading</h3><p>Upload text-based PDFs so everyone works from the same source.</p></div></div><div className="how-step"><span>03</span><div><h3>Ask better questions</h3><p>Explore your material with answers grounded in your room’s documents.</p></div></div></div></section>
     </main>
-    <footer className="site-footer">
-      <a
-        href="#top"
-        onClick={(event) => {
-          event.preventDefault()
-          window.scrollTo({ top: 0, behavior: 'smooth' })
-        }}
-      >
-        Back to top <ArrowUpRight size={14} />
-      </a>
-      <p>
-        WebApp made with ❤️ by{' '}
-        <a
-          href="https://samaksh-arzare.vercel.app"
-          target="_blank"
-          rel="noopener noreferrer"
-        >
-          SAmaksh
-        </a>
-      </p>
-    </footer>
+    <SiteFooter />
   </div>
 }

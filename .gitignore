@@ -29,6 +29,7 @@ dist-ssr/
 # Logs and temporary files
 logs/
 *.log
+backend/temp_uploads/
 
 # Editor and operating-system files
 .vscode/*

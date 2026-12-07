@@ -3,10 +3,12 @@ import { Link, Navigate, useNavigate, useSearchParams } from 'react-router'
 import { ArrowLeft, ArrowRight, AtSign, LoaderCircle, UserRound } from 'lucide-react'
 import { motion } from 'motion/react'
 import Brand from '../components/Brand.jsx'
-import { createRoom, joinRoom } from '../services/api.js'
+import SiteFooter from '../components/SiteFooter.jsx'
+import ThemeToggle from '../components/ThemeToggle.jsx'
+import { createRoom, getErrorMessage, joinRoom } from '../services/api.js'
 import { createLocalRoom, saveLocalRoom } from '../services/localRooms.js'
 
-export default function IdentityPage() {
+export default function IdentityPage({ theme, onToggleTheme }) {
   const [params] = useSearchParams()
   const navigate = useNavigate()
   const action = params.get('action')
@@ -38,15 +40,23 @@ export default function IdentityPage() {
       saveLocalRoom({ ...result, room_code: roomCode, room_name: result.room_name || result.name || (action === 'create' ? value.trim() : `Room ${roomCode}`), users: result.users || [{ display_name: displayName, email: normalizedEmail }], documents: result.documents || result.files || [] })
       navigate(`/room/${encodeURIComponent(roomCode)}`)
     } catch (requestError) {
-      const roomCode = createLocalRoom({ action, value: action === 'join' ? value.toUpperCase() : value.trim(), displayName, email: normalizedEmail })
-      navigate(`/room/${encodeURIComponent(roomCode)}?offline=1`)
+      if (requestError.response && requestError.response.status < 500) {
+        setError(getErrorMessage(requestError))
+        return
+      }
+      try {
+        const roomCode = createLocalRoom({ action, value: action === 'join' ? value.toUpperCase() : value.trim(), displayName, email: normalizedEmail })
+        navigate(`/room/${encodeURIComponent(roomCode)}?offline=1`)
+      } catch (fallbackError) {
+        setError(fallbackError.message || getErrorMessage(requestError))
+      }
     } finally {
       setBusy(false)
     }
   }
 
-  return <div className="identity-shell">
-    <header className="topbar"><Brand /><span className="topbar-note"><span className="online-dot" /> One quick step to your room</span><span /></header>
+  return <div className="identity-shell" id="top">
+    <header className="topbar"><Brand /><span className="topbar-note"><span className="online-dot" /> One quick step to your room</span><ThemeToggle theme={theme} onToggle={onToggleTheme} /></header>
     <main className="identity-main">
       <motion.section className="identity-card" initial={{ opacity: 0, y: 15 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: .35 }}>
         <Link className="identity-back" to="/"><ArrowLeft size={15} /> Back</Link>
@@ -54,7 +64,7 @@ export default function IdentityPage() {
         <div className="identity-icon"><UserRound size={22} /></div>
         <p className="eyebrow">{action === 'create' ? 'STARTING A NEW SPACE' : 'JOINING YOUR GROUP'}</p>
         <h1>Let’s get you<br /><span>into the room.</span></h1>
-        <p className="identity-copy">Tell your group who’s joining. No account needed.</p>
+        <p className="identity-copy">No account needed—rooms last 3 hours without login. Log in to make rooms permanent (coming soon).</p>
         <div className="selected-room"><span>{action === 'create' ? 'ROOM NAME' : 'ROOM CODE'}</span><strong>{value}</strong></div>
         <form onSubmit={handleSubmit} className="identity-form">
           <label htmlFor="display-name">Your name</label>
@@ -67,5 +77,6 @@ export default function IdentityPage() {
         <p className="identity-privacy">Your details are used to identify you in this room. No password or account is created.</p>
       </motion.section>
     </main>
+    <SiteFooter />
   </div>
 }
