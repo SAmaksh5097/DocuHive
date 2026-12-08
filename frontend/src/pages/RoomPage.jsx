@@ -23,13 +23,13 @@ export default function RoomPage({ theme, onToggleTheme }) {
   const [sending, setSending] = useState(false)
   const [messages, setMessages] = useState([])
   const displayName = localStorage.getItem('folio_display_name') || 'Guest'
-  const loadRoom = useCallback(async () => {
-    setLoading(true)
+  const loadRoom = useCallback(async ({ showLoading = true } = {}) => {
+    if (showLoading) setLoading(true)
     const cachedRoom = getLocalRoom(roomCode)
     if (offline) {
       if (cachedRoom) setRoom(cachedRoom)
       else { setRoom(null); setExpired(true) }
-      setLoading(false)
+      if (showLoading) setLoading(false)
       return
     }
     try {
@@ -56,7 +56,7 @@ export default function RoomPage({ theme, onToggleTheme }) {
       setRoom(local)
       setOffline(true)
     }
-    finally { setLoading(false) }
+    finally { if (showLoading) setLoading(false) }
   }, [displayName, offline, roomCode])
   useEffect(() => { loadRoom() }, [loadRoom])
   useEffect(() => {
@@ -86,7 +86,7 @@ export default function RoomPage({ theme, onToggleTheme }) {
           setRoom(null)
           setExpired(true)
           events.close()
-        } else if (message.type !== 'connected') loadRoom()
+        } else if (message.type !== 'connected') loadRoom({ showLoading: false })
       } catch { /* Ignore malformed event payloads and keep the stream alive. */ }
     }
     events.onerror = () => events.close()
@@ -98,7 +98,7 @@ export default function RoomPage({ theme, onToggleTheme }) {
     try {
       const result = await uploadDocument(roomCode, file)
       setNotice(result.message || `${file.name} added to this room.`)
-      await loadRoom()
+      await loadRoom({ showLoading: false })
     }
     catch (requestError) {
       if ([404, 410].includes(requestError.response?.status)) {
