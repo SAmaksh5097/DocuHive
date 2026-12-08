@@ -1,5 +1,11 @@
 # React + Vite
 
+## Clerk sign-in
+
+Copy `.env.example` to `.env` and set `VITE_CLERK_PUBLISHABLE_KEY` from the Clerk Dashboard. Put that same publishable key in `backend/.env` as `CLERK_PUBLISHABLE_KEY`; the backend derives its issuer and JWKS URL. Add your frontend origin (for local development, `http://localhost:5173`) to the Clerk application. Enable email/password and Google sign-in providers in Clerk if both are desired, and add the frontend origin to backend `CORS_ORIGINS` and `CLERK_AUTHORIZED_PARTIES`.
+
+Guests can continue creating three-hour rooms. Signed-in users create permanent rooms tied to their Clerk account; they can claim their current guest room and reopen saved rooms from the home page.
+
 This template provides a minimal setup to get React working in Vite with HMR and some ESLint rules.
 
 Currently, two official plugins are available:
