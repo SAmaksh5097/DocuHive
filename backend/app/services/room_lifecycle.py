@@ -1,49 +1,42 @@
 import asyncio
 import logging
-import re
 from datetime import datetime, timezone
-from pathlib import Path
 
-from app.config import get_settings
-from app.database import require_chunks_collection, require_rooms_collection
+from app.database import require_chunks_collection, require_rooms_collection, require_source_files_bucket
 from app.redis_client import publish_room_event
 
 logger = logging.getLogger(__name__)
-_EXPIRY_FILE = re.compile(r"^([A-Z0-9]{6})_(\d{10})_([0-9a-f]{32})\.pdf$")
-
-
-def _upload_dir() -> Path:
-    path = Path(get_settings().upload_dir)
-    return path if path.is_absolute() else Path(__file__).resolve().parents[2] / path
 
 
 async def purge_expired_upload_files(now: datetime | None = None) -> int:
-    """Remove queued temporary PDFs at their room's exact expiry time."""
+    """Remove source PDFs whose anonymous room expired, preserving claimed queued rooms."""
     now = now or datetime.now(timezone.utc)
-    directory = _upload_dir()
-    if not directory.exists():
-        return 0
     try:
+        bucket = require_source_files_bucket()
         rooms = require_rooms_collection()
     except RuntimeError:
-        rooms = None
-    expired: list[Path] = []
-    for path in directory.glob("*.pdf"):
-        match = _EXPIRY_FILE.fullmatch(path.name)
-        if not match or int(match.group(2)) > int(now.timestamp()):
+        return 0
+
+    expired_count = 0
+    cursor = bucket.find({"metadata.expires_at": {"$lte": now}})
+    async for stored_file in cursor:
+        metadata = stored_file.get("metadata") or {}
+        room_code = metadata.get("room_code")
+        file_id = metadata.get("file_id")
+        if not room_code or not file_id:
             continue
         # A guest may claim a room while its PDF is still queued. Keep that
         # file available to the worker after the original guest expiry time.
         pending_claimed_room = await rooms.find_one({
-            "room_code": match.group(1),
+            "room_code": room_code,
             "$or": [{"expires_at": {"$exists": False}}, {"expires_at": None}],
-            "uploaded_files": {"$elemMatch": {"id": match.group(3), "status": {"$in": ["queued", "processing"]}}},
-        }, {"_id": 1}) if rooms is not None else None
-        if pending_claimed_room is None:
-            expired.append(path)
-    for path in expired:
-        await asyncio.to_thread(path.unlink, missing_ok=True)
-    return len(expired)
+            "uploaded_files": {"$elemMatch": {"id": file_id, "status": {"$in": ["queued", "processing"]}}},
+        }, {"_id": 1})
+        if pending_claimed_room is not None:
+            continue
+        await bucket.delete(stored_file["_id"])
+        expired_count += 1
+    return expired_count
 
 
 async def expire_due_rooms(now: datetime | None = None) -> int:

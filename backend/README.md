@@ -5,7 +5,7 @@ The backend runs as two processes:
 - **FastAPI** handles room lifecycle, uploads, chat, and SSE.
 - **ARQ** consumes PDF ingestion jobs from Upstash Redis. Parsing and local embedding work stays out of the request process.
 
-MongoDB Atlas stores room metadata and room-tagged chunks. Groq is the cloud LLM provider in this initial integration. FastEmbed produces 384-dimensional embeddings locally with `BAAI/bge-small-en-v1.5`.
+MongoDB Atlas stores room metadata, source PDFs in a GridFS bucket named `source_pdfs`, and room-tagged chunks. The worker downloads source PDFs from GridFS to its own temporary directory, so the API and worker do not need a shared filesystem. Groq is the cloud LLM provider in this initial integration. FastEmbed produces 384-dimensional embeddings locally with `BAAI/bge-small-en-v1.5`.
 
 Rooms created without sign-in are anonymous and expire three hours after creation (`ANONYMOUS_ROOM_TTL_HOURS`, default `3`). Clerk-authenticated rooms are account-owned and do not expire; use `POST /api/rooms/{room_code}/claim` to save a current guest room. Authenticated users can list their saved rooms at `GET /api/rooms/mine`. Room ownership is taken from the verified Clerk session token, never from request data. The API verifies session tokens against the configured Clerk issuer and JWKS URL.
 
@@ -33,6 +33,12 @@ arq app.worker.WorkerSettings
 ```
 
 The API is available at `http://localhost:8000`; OpenAPI docs are at `/docs` and dependency status is at `/health`. The frontend uses `http://localhost:8000/api` by default.
+
+## Deploy API and ARQ worker to Vercel
+
+Create or keep a Vercel project with the repository root directory set to `backend`. `vercel.json` registers the ARQ Daemon and `Dockerfile` builds its Python worker image. Set `MONGODB_URI`, `MONGODB_DATABASE`, and `UPSTASH_REDIS_URL` in the Vercel project's Production environment; the worker uses these same project variables. Deploy to Production to start the Daemon, then inspect the Daemon logs in Vercel. Daemons run only for Production deployments and require Vercel's Daemons feature to be available for the account.
+
+PDF source files are kept in MongoDB GridFS while queued or processing, then deleted after ingestion. No local upload directory or Vercel Blob token is required. Ensure the Atlas cluster has enough storage for source PDFs and indexed chunks.
 
 ## Atlas vector index
 

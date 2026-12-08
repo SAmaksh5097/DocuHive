@@ -1,24 +1,28 @@
 import asyncio
+import tempfile
 import logging
 from datetime import datetime, timezone
 from pathlib import Path
 
 from arq.connections import RedisSettings
+from gridfs.errors import NoFile
 
 from app.config import get_settings
-from app.database import close_database, connect_database, require_chunks_collection, require_rooms_collection
+from app.database import close_database, connect_database, require_chunks_collection, require_rooms_collection, require_source_files_bucket
 from app.redis_client import close_redis, connect_redis, publish_room_event
 from app.request_limits import release_slot, try_acquire_slot
 from app.services.embeddings import embed_texts
 from app.services.pdf_parser import extract_pdf_chunks
+from app.services.room_lifecycle import room_lifecycle_loop
 
 logger = logging.getLogger(__name__)
 
 
-async def process_pdf_job(ctx: dict, room_code: str, file_id: str, file_path: str, file_name: str) -> None:
+async def process_pdf_job(ctx: dict, room_code: str, file_id: str, file_ref: str, file_name: str) -> None:
     rooms = require_rooms_collection()
     chunks_collection = require_chunks_collection()
-    path = Path(file_path)
+    local_pdf_path: Path | None = None
+    gridfs_file_id = file_ref.removeprefix("gridfs:") if file_ref.startswith("gridfs:") else None
     settings = get_settings()
     ingestion_lease = None
     while ingestion_lease is None:
@@ -42,7 +46,21 @@ async def process_pdf_job(ctx: dict, room_code: str, file_id: str, file_path: st
         )
         await publish_room_event(room_code, "file_processing", {"file_id": file_id, "file_name": file_name, "status": "processing"})
 
-        parsed = await asyncio.to_thread(extract_pdf_chunks, path)
+        if gridfs_file_id:
+            local_file = tempfile.NamedTemporaryFile(prefix="docuhive-", suffix=".pdf", delete=False)
+            local_pdf_path = Path(local_file.name)
+            try:
+                await require_source_files_bucket().download_to_stream(gridfs_file_id, local_file)
+            finally:
+                local_file.close()
+        else:
+            # Accept pre-GridFS queued jobs during rollout when their old path
+            # happens to be visible to this worker instance.
+            local_pdf_path = Path(file_ref)
+            if not local_pdf_path.is_file():
+                raise FileNotFoundError(f"Queued PDF is unavailable to this worker: {file_ref}")
+
+        parsed = await asyncio.to_thread(extract_pdf_chunks, local_pdf_path)
         vectors = await asyncio.to_thread(embed_texts, [chunk["text"] for chunk in parsed])
         if len(vectors) != len(parsed):
             raise RuntimeError("The embedding service returned an unexpected number of vectors.")
@@ -115,7 +133,13 @@ async def process_pdf_job(ctx: dict, room_code: str, file_id: str, file_path: st
         raise
     finally:
         try:
-            await asyncio.to_thread(path.unlink, missing_ok=True)
+            if local_pdf_path is not None:
+                await asyncio.to_thread(local_pdf_path.unlink, missing_ok=True)
+            if gridfs_file_id:
+                try:
+                    await require_source_files_bucket().delete(gridfs_file_id)
+                except NoFile:
+                    pass
         finally:
             await release_slot(ingestion_lease)
 
@@ -132,9 +156,17 @@ async def worker_startup(ctx: dict) -> None:
     if not connected:
         await close_database()
         raise RuntimeError("Worker requires UPSTASH_REDIS_URL in backend/.env.")
+    ctx["room_lifecycle_task"] = asyncio.create_task(room_lifecycle_loop(), name="room-lifecycle")
 
 
 async def worker_shutdown(ctx: dict) -> None:
+    lifecycle_task = ctx.get("room_lifecycle_task")
+    if lifecycle_task is not None:
+        lifecycle_task.cancel()
+        try:
+            await lifecycle_task
+        except asyncio.CancelledError:
+            pass
     await close_redis()
     await close_database()
 

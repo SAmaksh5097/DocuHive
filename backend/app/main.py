@@ -1,4 +1,3 @@
-import asyncio
 import logging
 from contextlib import asynccontextmanager
 
@@ -9,7 +8,6 @@ from app.config import get_settings
 from app.database import close_database, connect_database
 from app.redis_client import close_redis, connect_redis
 from app.routes import rag, rooms
-from app.services.room_lifecycle import room_lifecycle_loop
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
 logger = logging.getLogger(__name__)
@@ -28,13 +26,7 @@ async def lifespan(app: FastAPI):
     except Exception:
         logger.exception("Upstash startup connection failed; queue and SSE routes will return 503")
         await close_redis()
-    lifecycle_task = asyncio.create_task(room_lifecycle_loop(), name="room-lifecycle")
     yield
-    lifecycle_task.cancel()
-    try:
-        await lifecycle_task
-    except asyncio.CancelledError:
-        pass
     await close_redis()
     await close_database()
 

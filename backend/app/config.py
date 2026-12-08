@@ -17,7 +17,6 @@ class Settings(BaseSettings):
     embedding_model: str = "BAAI/bge-small-en-v1.5"
     embedding_dimension: int = 384
     cors_origins: str = "http://localhost:5173"
-    upload_dir: str = "temp_uploads"
     max_upload_bytes: int = Field(default=20 * 1024 * 1024, gt=0)
     room_max_files: int = Field(default=10, gt=0)
     room_max_storage_bytes: int = Field(default=100 * 1024 * 1024, gt=0)

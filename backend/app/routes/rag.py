@@ -1,16 +1,16 @@
-import asyncio
+import io
 import logging
 import re
 import uuid
 from datetime import datetime, timezone
-from pathlib import Path
 from typing import AsyncIterator
 
 from fastapi import APIRouter, Depends, File, HTTPException, Request, UploadFile, status
+from gridfs.errors import NoFile
 
 from app.config import get_settings
 from app.auth import current_user
-from app.database import require_chunks_collection, require_rooms_collection
+from app.database import require_chunks_collection, require_rooms_collection, require_source_files_bucket
 from app.models import ChatRequest
 from app.request_limits import enforce_rate_limit, limited_concurrency
 from app.redis_client import enqueue_pdf_job, publish_room_event
@@ -80,12 +80,6 @@ async def upload_pdf(
         raise HTTPException(status_code=415, detail="The uploaded file does not look like a PDF.")
 
     file_id = uuid.uuid4().hex
-    upload_dir = Path(settings.upload_dir)
-    if not upload_dir.is_absolute():
-        upload_dir = Path(__file__).resolve().parents[2] / upload_dir
-    upload_dir.mkdir(parents=True, exist_ok=True)
-    cleanup_timestamp = int(expires_at.timestamp()) if expires_at else 9_999_999_999
-    file_path = upload_dir / f"{code}_{cleanup_timestamp}_{file_id}.pdf"
     file_record = {
         "id": file_id,
         "file_name": original_name,
@@ -128,19 +122,34 @@ async def upload_pdf(
         if active_uploads >= settings.room_max_queued_uploads:
             raise HTTPException(status_code=429, detail="This room already has several uploads being processed.", headers={"Retry-After": "10"})
         raise HTTPException(status_code=409, detail="The room changed while the upload was being reserved. Please try again.")
+    bucket = require_source_files_bucket()
     try:
-        await asyncio.to_thread(file_path.write_bytes, content)
-    except OSError as exc:
+        await bucket.upload_from_stream_with_id(
+            file_id,
+            original_name,
+            io.BytesIO(content),
+            metadata={
+                "room_code": code,
+                "file_id": file_id,
+                "uploaded_at": datetime.now(timezone.utc),
+                "expires_at": expires_at,
+            },
+        )
+    except Exception as exc:
         await rooms.update_one({"room_code": code}, {"$pull": {"uploaded_files": {"id": file_id}}})
-        raise HTTPException(status_code=500, detail="The upload could not be saved temporarily.") from exc
+        logger.exception("Could not save PDF %s in MongoDB GridFS", file_id)
+        raise HTTPException(status_code=503, detail="The uploaded PDF could not be saved to shared storage.") from exc
     try:
         job_id = await enqueue_pdf_job(
-            room_code=code, file_id=file_id, file_path=str(file_path), file_name=original_name,
+            room_code=code, file_id=file_id, file_name=original_name,
         )
     except Exception as exc:
         logger.exception("Could not enqueue PDF for room %s", code)
         await rooms.update_one({"room_code": code}, {"$pull": {"uploaded_files": {"id": file_id}}})
-        await asyncio.to_thread(file_path.unlink, missing_ok=True)
+        try:
+            await bucket.delete(file_id)
+        except NoFile:
+            pass
         raise HTTPException(status_code=503, detail=str(exc)) from exc
 
     await publish_room_event(code, "file_queued", {"file_id": file_id, "file_name": original_name, "status": "queued"})
@@ -175,14 +184,10 @@ async def delete_document(room_code: str, file_id: str, request: Request, user: 
     await chunks.delete_many({"room_code": code, "file_id": file_id})
     await rooms.update_one(room_filter, {"$pull": {"uploaded_files": {"id": file_id}}})
 
-    upload_dir = Path(get_settings().upload_dir)
-    if not upload_dir.is_absolute():
-        upload_dir = Path(__file__).resolve().parents[2] / upload_dir
-    for path in upload_dir.glob(f"{code}_*_{file_id}.pdf"):
-        try:
-            await asyncio.to_thread(path.unlink, missing_ok=True)
-        except OSError:
-            logger.info("Temporary upload is still in use for deleted document %s", file_id)
+    try:
+        await require_source_files_bucket().delete(file_id)
+    except NoFile:
+        pass
 
     await publish_room_event(code, "file_deleted", {"file_id": file_id})
     return {"file_id": file_id, "deleted": True}

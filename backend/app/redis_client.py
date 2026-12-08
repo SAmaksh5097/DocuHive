@@ -35,14 +35,16 @@ async def close_redis() -> None:
     redis_client = None
 
 
-async def enqueue_pdf_job(*, room_code: str, file_id: str, file_path: str, file_name: str) -> str:
+async def enqueue_pdf_job(*, room_code: str, file_id: str, file_name: str) -> str:
     if arq_pool is None:
         raise RuntimeError("Upstash Redis is not configured. Set UPSTASH_REDIS_URL in backend/.env.")
     # Queue retention must outlive the original guest expiry because the room
     # can be claimed while an upload is still waiting. The worker checks room
     # expiry when it starts and will discard jobs for expired guest rooms.
     options = {"_expires": timedelta(days=30)}
-    job = await arq_pool.enqueue_job("process_pdf_job", room_code, file_id, file_path, file_name, **options)
+    job = await arq_pool.enqueue_job(
+        "process_pdf_job", room_code, file_id, f"gridfs:{file_id}", file_name, **options,
+    )
     if job is None:
         raise RuntimeError("The PDF processing job could not be queued.")
     return job.job_id
