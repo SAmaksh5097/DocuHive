@@ -5,13 +5,13 @@ The backend runs as two processes:
 - **FastAPI** handles room lifecycle, uploads, chat, and SSE.
 - **ARQ** consumes PDF ingestion jobs from Upstash Redis. Parsing and local embedding work stays out of the request process.
 
-MongoDB Atlas stores room metadata, source PDFs in a GridFS bucket named `source_pdfs`, and room-tagged chunks. The worker downloads source PDFs from GridFS to its own temporary directory, so the API and worker do not need a shared filesystem. Groq is the cloud LLM provider in this initial integration. FastEmbed produces 384-dimensional embeddings locally with `BAAI/bge-small-en-v1.5` and caches model files under the OS temporary directory (writable `/tmp` on Vercel); a cold instance may download the model again.
+MongoDB Atlas stores room metadata, source PDFs in a GridFS bucket named `source_pdfs`, and room-tagged chunks. The worker downloads source PDFs from GridFS to its own temporary directory, so the API and worker do not need a shared filesystem. Groq provides chat completions, while Cohere's `embed-english-light-v3.0` model creates 384-dimensional document and query embeddings through the LangChain Cohere integration. This avoids downloading model files into Vercel's read-only deployment filesystem.
 
 Rooms created without sign-in are anonymous and expire three hours after creation (`ANONYMOUS_ROOM_TTL_HOURS`, default `3`). Clerk-authenticated rooms are account-owned and do not expire; use `POST /api/rooms/{room_code}/claim` to save a current guest room. Authenticated users can list their saved rooms at `GET /api/rooms/mine`. Room ownership is taken from the verified Clerk session token, never from request data. The API verifies session tokens against the configured Clerk issuer and JWKS URL.
 
 ## Configure services
 
-Copy `.env.example` to `.env`, then fill in MongoDB Atlas, Upstash, Groq, and the Clerk publishable key. The backend derives the Clerk issuer and JWKS endpoint from that key. Keep `.env` private. `UPSTASH_REDIS_URL` must use the TLS `rediss://` connection URL. Set `CLERK_AUTHORIZED_PARTIES` to the exact browser origin(s) for your frontend. No Clerk secret key is required by this API.
+Copy `.env.example` to `.env`, then fill in MongoDB Atlas, Upstash, Groq, Cohere, and the Clerk publishable key. Set `COHERE_API_KEY` and keep the same key in the Vercel backend project's Production environment so both the API and worker can create embeddings. The backend derives the Clerk issuer and JWKS endpoint from its publishable key. Keep `.env` private. `UPSTASH_REDIS_URL` must use the TLS `rediss://` connection URL. Set `CLERK_AUTHORIZED_PARTIES` to the exact browser origin(s) for your frontend. No Clerk secret key is required by this API.
 
 The API can start without credentials so its health endpoint and OpenAPI page remain available, but database, upload, chat, and event operations return a configuration error until their dependency is set up.
 
@@ -39,6 +39,10 @@ The API is available at `http://localhost:8000`; OpenAPI docs are at `/docs` and
 Create or keep a Vercel project with the repository root directory set to `backend`. `vercel.json` registers the ARQ Daemon and `Dockerfile` builds its Python worker image. Set `MONGODB_URI`, `MONGODB_DATABASE`, and `UPSTASH_REDIS_URL` in the Vercel project's Production environment; the worker uses these same project variables. Deploy to Production to start the Daemon, then inspect the Daemon logs in Vercel. Daemons run only for Production deployments and require Vercel's Daemons feature to be available for the account.
 
 PDF source files are kept in MongoDB GridFS while queued or processing, then deleted after ingestion. No local upload directory or Vercel Blob token is required. Ensure the Atlas cluster has enough storage for source PDFs and indexed chunks.
+
+### Switching existing chunks to Cohere
+
+After configuring `COHERE_API_KEY`, deploy the updated backend and worker, then run `python scripts/reembed_chunks.py` from the `backend/` directory once. It regenerates every existing chunk vector in MongoDB in batches and records the model name. This is required because vectors created by the previous BGE model cannot be compared meaningfully with Cohere query vectors. The selected Cohere model remains 384-dimensional, so the existing Atlas Vector Search index dimensions do not need to change.
 
 ## Atlas vector index
 

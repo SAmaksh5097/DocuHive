@@ -14,8 +14,8 @@ class Settings(BaseSettings):
     upstash_redis_url: str | None = None
     groq_api_key: str | None = None
     groq_model: str = "llama-3.3-70b-versatile"
-    embedding_model: str = "BAAI/bge-small-en-v1.5"
-    fastembed_cache_dir: str | None = None
+    cohere_api_key: str | None = None
+    embedding_model: str = "embed-english-light-v3.0"
     embedding_dimension: int = 384
     cors_origins: str = "http://localhost:5173"
     max_upload_bytes: int = Field(default=20 * 1024 * 1024, gt=0)

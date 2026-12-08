@@ -88,6 +88,7 @@ async def process_pdf_job(ctx: dict, room_code: str, file_id: str, file_ref: str
                 "page": chunk["page"],
                 "text": chunk["text"],
                 "embedding": vector,
+                "embedding_model": settings.embedding_model,
                 "created_at": now,
                 **({"expires_at": expires_at} if expires_at else {}),
             }
