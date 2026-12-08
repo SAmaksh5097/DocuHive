@@ -2,23 +2,23 @@
 
 DocuHive is a shared document study room. Upload PDFs, invite others with a room code, and ask questions answered from the room’s indexed documents.
 
-## Screenshots
-
-Add screenshots in `docs/screenshots/`, then replace the placeholders below with the matching image paths.
 
 ### Home page
 
-<!-- Add screenshot here, for example: ![DocuHive home page](docs/screenshots/home.png) -->
+<img width="1917" height="967" alt="image" src="https://github.com/user-attachments/assets/7000367d-f780-468d-ac47-5549f4582039" />
 
 
 ### Room and documents
 
-<!-- Add screenshot here, for example: ![DocuHive room](docs/screenshots/room.png) -->
+
+<img width="1917" height="966" alt="image" src="https://github.com/user-attachments/assets/6192d59f-c2b8-467a-8b02-0b826c421992" />
+
 
 
 ### Document chat
 
-<!-- Add screenshot here, for example: ![Chat using room documents](docs/screenshots/chat.png) -->
+<img width="1917" height="967" alt="image" src="https://github.com/user-attachments/assets/3d3ab947-0027-4fc5-9394-d1fd62f65aca" />
+
 
 ## Features
 
@@ -76,8 +76,5 @@ The API and worker use MongoDB Atlas for room and document data, Upstash Redis f
 
 ## Deployment
 
-The frontend can be deployed from `frontend/` to Vercel. The backend is configured for Vercel with the API and an ARQ worker daemon. See [backend deployment notes](backend/README.md) for service setup and deployment details.
+The frontend can be deployed from `frontend/` to Vercel. The backend is configured for Vercel with the API and an ARQ worker daemon.
 
-## License
-
-Add a license before redistributing this project.
