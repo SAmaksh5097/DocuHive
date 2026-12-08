@@ -23,6 +23,7 @@ async def process_pdf_job(ctx: dict, room_code: str, file_id: str, file_ref: str
     chunks_collection = require_chunks_collection()
     local_pdf_path: Path | None = None
     gridfs_file_id = file_ref.removeprefix("gridfs:") if file_ref.startswith("gridfs:") else None
+    delete_source_file = False
     settings = get_settings()
     ingestion_lease = None
     while ingestion_lease is None:
@@ -38,6 +39,7 @@ async def process_pdf_job(ctx: dict, room_code: str, file_id: str, file_ref: str
         }, {"_id": 0, "expires_at": 1})
         if room is None or (room.get("expires_at") is not None and room["expires_at"] <= datetime.now(timezone.utc)):
             logger.info("Skipping PDF job for expired room or deleted document %s/%s", room_code, file_id)
+            delete_source_file = True
             return
         expires_at = room.get("expires_at")
         await rooms.update_one(
@@ -76,6 +78,7 @@ async def process_pdf_job(ctx: dict, room_code: str, file_id: str, file_ref: str
         }, {"_id": 0, "room_code": 1, "expires_at": 1})
         if active_room is None:
             logger.info("Discarding processed PDF because room %s or document %s was deleted", room_code, file_id)
+            delete_source_file = True
             return
         expires_at = active_room.get("expires_at")
 
@@ -88,7 +91,7 @@ async def process_pdf_job(ctx: dict, room_code: str, file_id: str, file_ref: str
                 "page": chunk["page"],
                 "text": chunk["text"],
                 "embedding": vector,
-                "embedding_model": settings.embedding_model,
+                "embedding_model": settings.cohere_embedding_model,
                 "created_at": now,
                 **({"expires_at": expires_at} if expires_at else {}),
             }
@@ -99,6 +102,7 @@ async def process_pdf_job(ctx: dict, room_code: str, file_id: str, file_ref: str
         latest_room = await rooms.find_one({"room_code": room_code}, {"_id": 0, "expires_at": 1})
         if latest_room is None:
             await chunks_collection.delete_many({"room_code": room_code, "file_id": file_id})
+            delete_source_file = True
             return
         if latest_room.get("expires_at") is None:
             await chunks_collection.update_many({"room_code": room_code, "file_id": file_id}, {"$unset": {"expires_at": ""}})
@@ -116,9 +120,11 @@ async def process_pdf_job(ctx: dict, room_code: str, file_id: str, file_ref: str
         if not completed.matched_count:
             await chunks_collection.delete_many({"room_code": room_code, "file_id": file_id})
             logger.info("Discarded chunks because document %s was deleted during ingestion", file_id)
+            delete_source_file = True
             return
         await publish_room_event(room_code, "file_completed", {"file_id": file_id, "file_name": file_name, "status": "completed", "chunk_count": len(documents)})
         logger.info("Indexed %s chunks from %s for room %s", len(documents), file_name, room_code)
+        delete_source_file = True
     except Exception as exc:
         logger.exception("PDF processing failed for %s in room %s", file_name, room_code)
         await chunks_collection.delete_many({"room_code": room_code, "file_id": file_id})
@@ -136,7 +142,7 @@ async def process_pdf_job(ctx: dict, room_code: str, file_id: str, file_ref: str
         try:
             if local_pdf_path is not None:
                 await asyncio.to_thread(local_pdf_path.unlink, missing_ok=True)
-            if gridfs_file_id:
+            if gridfs_file_id and delete_source_file:
                 try:
                     await require_source_files_bucket().delete(gridfs_file_id)
                 except NoFile:

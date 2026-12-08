@@ -42,7 +42,7 @@ PDF source files are kept in MongoDB GridFS while queued or processing, then del
 
 ### Switching existing chunks to Cohere
 
-After configuring `COHERE_API_KEY`, deploy the updated backend and worker, then run `python scripts/reembed_chunks.py` from the `backend/` directory once. It regenerates every existing chunk vector in MongoDB in batches and records the model name. This is required because vectors created by the previous BGE model cannot be compared meaningfully with Cohere query vectors. The selected Cohere model remains 384-dimensional, so the existing Atlas Vector Search index dimensions do not need to change.
+After configuring `COHERE_API_KEY`, deploy the updated backend and worker, then run `python scripts/reembed_chunks.py` from the `backend/` directory once. It regenerates every existing chunk vector in MongoDB in batches and records the model name. This is required because vectors created by the previous BGE model cannot be compared meaningfully with Cohere query vectors. The selected Cohere model remains 384-dimensional, so the existing Atlas Vector Search index dimensions do not need to change. Configure the model with `COHERE_EMBEDDING_MODEL`; the older `EMBEDDING_MODEL` variable is ignored.
 
 ## Atlas vector index
 

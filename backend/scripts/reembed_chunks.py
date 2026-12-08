@@ -40,14 +40,14 @@ async def reembed_chunks() -> None:
         if any(len(vector) != settings.embedding_dimension for vector in vectors):
             raise RuntimeError(
                 f"Expected {settings.embedding_dimension}-dimensional embeddings from "
-                f"{settings.embedding_model}."
+                f"{settings.cohere_embedding_model}."
             )
         operations = [
             UpdateOne(
                 {"_id": document["_id"]},
                 {"$set": {
                     "embedding": vector,
-                    "embedding_model": settings.embedding_model,
+                    "embedding_model": settings.cohere_embedding_model,
                 }},
             )
             for document, vector in zip(documents, vectors, strict=True)
@@ -67,7 +67,7 @@ async def reembed_chunks() -> None:
                 logger.info("Updated %s chunks", updated)
         if batch:
             updated += await write_batch(batch)
-        logger.info("Finished re-embedding chunks with %s; modified %s chunks", settings.embedding_model, updated)
+        logger.info("Finished re-embedding chunks with %s; modified %s chunks", settings.cohere_embedding_model, updated)
     finally:
         await close_database()
 

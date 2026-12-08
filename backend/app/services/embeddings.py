@@ -11,7 +11,7 @@ def _model():
     from langchain_cohere import CohereEmbeddings
 
     return CohereEmbeddings(
-        model=settings.embedding_model,
+        model=settings.cohere_embedding_model,
         cohere_api_key=settings.cohere_api_key,
     )
 
