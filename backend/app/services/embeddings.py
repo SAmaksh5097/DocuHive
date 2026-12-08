@@ -1,4 +1,6 @@
 from functools import lru_cache
+from pathlib import Path
+from tempfile import gettempdir
 
 from app.config import get_settings
 
@@ -7,7 +9,10 @@ from app.config import get_settings
 def _model():
     from fastembed import TextEmbedding
 
-    return TextEmbedding(model_name=get_settings().embedding_model)
+    settings = get_settings()
+    cache_dir = Path(settings.fastembed_cache_dir or Path(gettempdir()) / "docuhive-fastembed")
+    cache_dir.mkdir(parents=True, exist_ok=True)
+    return TextEmbedding(model_name=settings.embedding_model, cache_dir=str(cache_dir))
 
 
 def embed_texts(texts: list[str]) -> list[list[float]]:

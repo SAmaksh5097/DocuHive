@@ -5,7 +5,7 @@ The backend runs as two processes:
 - **FastAPI** handles room lifecycle, uploads, chat, and SSE.
 - **ARQ** consumes PDF ingestion jobs from Upstash Redis. Parsing and local embedding work stays out of the request process.
 
-MongoDB Atlas stores room metadata, source PDFs in a GridFS bucket named `source_pdfs`, and room-tagged chunks. The worker downloads source PDFs from GridFS to its own temporary directory, so the API and worker do not need a shared filesystem. Groq is the cloud LLM provider in this initial integration. FastEmbed produces 384-dimensional embeddings locally with `BAAI/bge-small-en-v1.5`.
+MongoDB Atlas stores room metadata, source PDFs in a GridFS bucket named `source_pdfs`, and room-tagged chunks. The worker downloads source PDFs from GridFS to its own temporary directory, so the API and worker do not need a shared filesystem. Groq is the cloud LLM provider in this initial integration. FastEmbed produces 384-dimensional embeddings locally with `BAAI/bge-small-en-v1.5` and caches model files under the OS temporary directory (writable `/tmp` on Vercel); a cold instance may download the model again.
 
 Rooms created without sign-in are anonymous and expire three hours after creation (`ANONYMOUS_ROOM_TTL_HOURS`, default `3`). Clerk-authenticated rooms are account-owned and do not expire; use `POST /api/rooms/{room_code}/claim` to save a current guest room. Authenticated users can list their saved rooms at `GET /api/rooms/mine`. Room ownership is taken from the verified Clerk session token, never from request data. The API verifies session tokens against the configured Clerk issuer and JWKS URL.
 
