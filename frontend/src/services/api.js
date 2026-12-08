@@ -14,6 +14,7 @@ api.interceptors.request.use(async (config) => {
   return config
 })
 const ROOM_CONNECT_TIMEOUT_MS = 4000
+const CHAT_TIMEOUT_MS = 120000
 
 export function getErrorMessage(error) {
   return error.response?.data?.detail || error.response?.data?.message || error.message || 'Something went wrong. Please try again.'
@@ -65,6 +66,6 @@ export async function deleteDocument(roomCode, fileId) {
 }
 
 export async function askQuestion(roomCode, question) {
-  const { data } = await api.post(`/rooms/${encodeURIComponent(roomCode)}/chat`, { question })
+  const { data } = await api.post(`/rooms/${encodeURIComponent(roomCode)}/chat`, { question }, { timeout: CHAT_TIMEOUT_MS })
   return data
 }
