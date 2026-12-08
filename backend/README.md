@@ -56,6 +56,8 @@ Every vector query includes `room_code` as a mandatory `$vectorSearch.filter`. C
 
 ## API routes
 
+Redis-backed request throttles cover room creation (5/hour), joining (20/minute), room reads (60/minute), claims (10/hour), uploads (10/hour), deletes (30/minute), chat (20/minute per room), and event connections (30/minute per room). Limits key off the signed-in user when present and the client IP otherwise. Without Redis, the API falls back to process-local throttles. A room accepts up to 10 files and 100 MiB total, with at most three queued or processing uploads at once; individual PDFs remain capped at 20 MiB. Upload requests are limited to five concurrent across API processes, PDF ingestion to two concurrent jobs, and questions to four concurrent across the service and two per room. Tune defaults with the `ROOM_MAX_*` and `MAX_CONCURRENT_*` settings. When Redis is unavailable, concurrency limits apply per process.
+
 - `POST /api/rooms` — create a room (maximum 10 rooms)
 - `GET /api/rooms/mine` — list the signed-in user's permanent rooms
 - `POST /api/rooms/{room_code}/claim` — save an active guest room to the signed-in user's account

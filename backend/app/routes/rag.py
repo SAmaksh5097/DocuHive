@@ -4,12 +4,15 @@ import re
 import uuid
 from datetime import datetime, timezone
 from pathlib import Path
+from typing import AsyncIterator
 
-from fastapi import APIRouter, File, HTTPException, UploadFile, status
+from fastapi import APIRouter, Depends, File, HTTPException, Request, UploadFile, status
 
 from app.config import get_settings
+from app.auth import current_user
 from app.database import require_chunks_collection, require_rooms_collection
 from app.models import ChatRequest
+from app.request_limits import enforce_rate_limit, limited_concurrency
 from app.redis_client import enqueue_pdf_job, publish_room_event
 from app.services.rag import answer_room_question
 
@@ -17,6 +20,11 @@ logger = logging.getLogger(__name__)
 router = APIRouter(tags=["documents and chat"])
 _SAFE_CODE = re.compile(r"^[A-Z0-9]{6}$")
 _SAFE_FILE_ID = re.compile(r"^[0-9a-f]{32}$")
+
+
+async def _upload_concurrency_slot() -> AsyncIterator[None]:
+    async with limited_concurrency("uploads", get_settings().max_concurrent_uploads, lease_seconds=300):
+        yield
 
 
 def _code_or_422(room_code: str) -> str:
@@ -34,8 +42,16 @@ def _rooms():
 
 
 @router.post("/rooms/{room_code}/upload", status_code=status.HTTP_202_ACCEPTED)
-async def upload_pdf(room_code: str, file: UploadFile = File(...), uploaded_by: str = "Guest"):
+async def upload_pdf(
+    room_code: str,
+    request: Request,
+    file: UploadFile = File(...),
+    uploaded_by: str = "Guest",
+    user: dict | None = Depends(current_user),
+    _upload_slot=Depends(_upload_concurrency_slot),
+):
     code = _code_or_422(room_code)
+    await enforce_rate_limit(request, "upload", limit=10, window_seconds=3600, subject=user["id"] if user else None)
     rooms = _rooms()
     room = await rooms.find_one({"room_code": code}, {"_id": 0, "room_code": 1, "expires_at": 1})
     if room is None:
@@ -70,7 +86,6 @@ async def upload_pdf(room_code: str, file: UploadFile = File(...), uploaded_by: 
     upload_dir.mkdir(parents=True, exist_ok=True)
     cleanup_timestamp = int(expires_at.timestamp()) if expires_at else 9_999_999_999
     file_path = upload_dir / f"{code}_{cleanup_timestamp}_{file_id}.pdf"
-    await asyncio.to_thread(file_path.write_bytes, content)
     file_record = {
         "id": file_id,
         "file_name": original_name,
@@ -79,7 +94,45 @@ async def upload_pdf(room_code: str, file: UploadFile = File(...), uploaded_by: 
         "uploaded_at": datetime.now(timezone.utc),
         "size_bytes": total_size,
     }
-    await rooms.update_one({"room_code": code}, {"$push": {"uploaded_files": file_record}})
+    files_expr = {"$ifNull": ["$uploaded_files", []]}
+    stored_bytes_expr = {"$sum": {"$map": {
+        "input": files_expr, "as": "item", "in": {"$ifNull": ["$$item.size_bytes", 0]},
+    }}}
+    active_uploads_expr = {"$size": {"$filter": {
+        "input": files_expr, "as": "item",
+        "cond": {"$in": ["$$item.status", ["queued", "processing"]]},
+    }}}
+    reservation = await rooms.update_one(
+        {
+            "room_code": code,
+            "$or": [{"expires_at": {"$gt": datetime.now(timezone.utc)}}, {"expires_at": {"$exists": False}}, {"expires_at": None}],
+            "$expr": {"$and": [
+                {"$lt": [{"$size": files_expr}, settings.room_max_files]},
+                {"$lte": [{"$add": [stored_bytes_expr, total_size]}, settings.room_max_storage_bytes]},
+                {"$lt": [active_uploads_expr, settings.room_max_queued_uploads]},
+            ]},
+        },
+        {"$push": {"uploaded_files": file_record}},
+    )
+    if not reservation.matched_count:
+        latest = await rooms.find_one({"room_code": code}, {"_id": 0, "expires_at": 1, "uploaded_files": 1})
+        if latest is None or (latest.get("expires_at") is not None and latest["expires_at"] <= datetime.now(timezone.utc)):
+            raise HTTPException(status_code=410, detail="This room has expired.")
+        existing_files = latest.get("uploaded_files", [])
+        if len(existing_files) >= settings.room_max_files:
+            raise HTTPException(status_code=409, detail=f"A room can contain at most {settings.room_max_files} files.")
+        stored_bytes = sum(item.get("size_bytes") or 0 for item in existing_files)
+        if stored_bytes + total_size > settings.room_max_storage_bytes:
+            raise HTTPException(status_code=413, detail="This upload would exceed the room's total storage limit.")
+        active_uploads = sum(item.get("status") in {"queued", "processing"} for item in existing_files)
+        if active_uploads >= settings.room_max_queued_uploads:
+            raise HTTPException(status_code=429, detail="This room already has several uploads being processed.", headers={"Retry-After": "10"})
+        raise HTTPException(status_code=409, detail="The room changed while the upload was being reserved. Please try again.")
+    try:
+        await asyncio.to_thread(file_path.write_bytes, content)
+    except OSError as exc:
+        await rooms.update_one({"room_code": code}, {"$pull": {"uploaded_files": {"id": file_id}}})
+        raise HTTPException(status_code=500, detail="The upload could not be saved temporarily.") from exc
     try:
         job_id = await enqueue_pdf_job(
             room_code=code, file_id=file_id, file_path=str(file_path), file_name=original_name,
@@ -95,8 +148,9 @@ async def upload_pdf(room_code: str, file: UploadFile = File(...), uploaded_by: 
 
 
 @router.delete("/rooms/{room_code}/documents/{file_id}")
-async def delete_document(room_code: str, file_id: str):
+async def delete_document(room_code: str, file_id: str, request: Request, user: dict | None = Depends(current_user)):
     code = _code_or_422(room_code)
+    await enforce_rate_limit(request, "document-delete", limit=30, window_seconds=60, subject=user["id"] if user else None, scope=code)
     if not _SAFE_FILE_ID.fullmatch(file_id):
         raise HTTPException(status_code=422, detail="Document ID is invalid.")
     rooms = _rooms()
@@ -135,15 +189,21 @@ async def delete_document(room_code: str, file_id: str):
 
 
 @router.post("/rooms/{room_code}/chat")
-async def chat(room_code: str, payload: ChatRequest):
+async def chat(room_code: str, payload: ChatRequest, request: Request, user: dict | None = Depends(current_user)):
     code = _code_or_422(room_code)
+    await enforce_rate_limit(request, "chat", limit=20, window_seconds=60, subject=user["id"] if user else None, scope=code)
     room = await _rooms().find_one({"room_code": code}, {"_id": 0, "room_code": 1, "expires_at": 1})
     if room is None:
         raise HTTPException(status_code=404, detail="Room not found.")
     if room.get("expires_at") is not None and room["expires_at"] <= datetime.now(timezone.utc):
         raise HTTPException(status_code=410, detail="This room has expired.")
     try:
-        return await answer_room_question(code, payload.question)
+        settings = get_settings()
+        async with limited_concurrency("questions", settings.max_concurrent_questions, lease_seconds=180):
+            async with limited_concurrency(f"questions:{code}", settings.max_concurrent_questions_per_room, lease_seconds=180):
+                return await answer_room_question(code, payload.question)
+    except HTTPException:
+        raise
     except RuntimeError as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
     except Exception as exc:

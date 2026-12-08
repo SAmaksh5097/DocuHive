@@ -15,6 +15,7 @@ from app.config import get_settings
 from app.auth import current_user, require_user
 from app.database import require_chunks_collection, require_rooms_collection
 from app.models import CreateRoomRequest, JoinRoomRequest
+from app.request_limits import enforce_rate_limit
 import app.redis_client as redis_service
 
 logger = logging.getLogger(__name__)
@@ -51,7 +52,8 @@ def _room_payload(room: dict) -> dict:
 
 
 @router.post("")
-async def create_room(payload: CreateRoomRequest, user: dict | None = Depends(current_user)):
+async def create_room(payload: CreateRoomRequest, request: Request, user: dict | None = Depends(current_user)):
+    await enforce_rate_limit(request, "room-create", limit=5, window_seconds=3600, subject=user["id"] if user else None)
     rooms = _rooms()
     settings = get_settings()
     async with _room_creation_lock:
@@ -88,16 +90,18 @@ async def create_room(payload: CreateRoomRequest, user: dict | None = Depends(cu
 
 
 @router.get("/mine")
-async def list_my_rooms(user: dict = Depends(require_user)):
+async def list_my_rooms(request: Request, user: dict = Depends(require_user)):
+    await enforce_rate_limit(request, "room-list", limit=60, window_seconds=60, subject=user["id"])
     cursor = _rooms().find({"owner_id": user["id"]}).sort("created_at", -1)
     return [_room_payload(room) async for room in cursor]
 
 
 @router.post("/{room_code}/claim")
-async def claim_room(room_code: str, user: dict = Depends(require_user)):
+async def claim_room(room_code: str, request: Request, user: dict = Depends(require_user)):
     code = room_code.upper()
     if not _ROOM_CODE_PATTERN.fullmatch(code):
         raise HTTPException(status_code=422, detail="Room code must contain 6 letters or numbers.")
+    await enforce_rate_limit(request, "room-claim", limit=10, window_seconds=3600, subject=user["id"])
     rooms = _rooms()
     now = datetime.now(timezone.utc)
     claimed = await rooms.find_one_and_update(
@@ -115,10 +119,11 @@ async def claim_room(room_code: str, user: dict = Depends(require_user)):
 
 
 @router.post("/{room_code}/join")
-async def join_room(room_code: str, payload: JoinRoomRequest):
+async def join_room(room_code: str, payload: JoinRoomRequest, request: Request, user: dict | None = Depends(current_user)):
     code = room_code.upper()
     if not _ROOM_CODE_PATTERN.fullmatch(code):
         raise HTTPException(status_code=422, detail="Room code must contain 6 letters or numbers.")
+    await enforce_rate_limit(request, "room-join", limit=20, window_seconds=60, subject=user["id"] if user else None)
     rooms = _rooms()
     room = await rooms.find_one({"room_code": code})
     if room is None:
@@ -139,8 +144,9 @@ async def join_room(room_code: str, payload: JoinRoomRequest):
 
 
 @router.get("/{room_code}")
-async def get_room(room_code: str):
+async def get_room(room_code: str, request: Request):
     code = room_code.upper()
+    await enforce_rate_limit(request, "room-read", limit=60, window_seconds=60, scope=code)
     room = await _rooms().find_one({"room_code": code})
     if room is None:
         raise HTTPException(status_code=404, detail="Room not found.")
@@ -152,6 +158,7 @@ async def get_room(room_code: str):
 @router.get("/{room_code}/events")
 async def room_events(room_code: str, request: Request):
     code = room_code.upper()
+    await enforce_rate_limit(request, "room-events", limit=30, window_seconds=60, scope=code)
     room = await _rooms().find_one({"room_code": code}, {"_id": 0, "expires_at": 1})
     if room is None:
         raise HTTPException(status_code=404, detail="Room not found.")

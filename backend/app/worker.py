@@ -8,6 +8,7 @@ from arq.connections import RedisSettings
 from app.config import get_settings
 from app.database import close_database, connect_database, require_chunks_collection, require_rooms_collection
 from app.redis_client import close_redis, connect_redis, publish_room_event
+from app.request_limits import release_slot, try_acquire_slot
 from app.services.embeddings import embed_texts
 from app.services.pdf_parser import extract_pdf_chunks
 
@@ -18,6 +19,14 @@ async def process_pdf_job(ctx: dict, room_code: str, file_id: str, file_path: st
     rooms = require_rooms_collection()
     chunks_collection = require_chunks_collection()
     path = Path(file_path)
+    settings = get_settings()
+    ingestion_lease = None
+    while ingestion_lease is None:
+        ingestion_lease = await try_acquire_slot(
+            "pdf-ingestion", settings.max_concurrent_ingestions, lease_seconds=720,
+        )
+        if ingestion_lease is None:
+            await asyncio.sleep(2)
     try:
         room = await rooms.find_one({
             "room_code": room_code,
@@ -105,7 +114,10 @@ async def process_pdf_job(ctx: dict, room_code: str, file_id: str, file_path: st
         await publish_room_event(room_code, "file_failed", {"file_id": file_id, "file_name": file_name, "status": "failed", "error": str(exc)[:300]})
         raise
     finally:
-        await asyncio.to_thread(path.unlink, missing_ok=True)
+        try:
+            await asyncio.to_thread(path.unlink, missing_ok=True)
+        finally:
+            await release_slot(ingestion_lease)
 
 
 async def worker_startup(ctx: dict) -> None:
@@ -132,6 +144,6 @@ class WorkerSettings:
     on_startup = worker_startup
     on_shutdown = worker_shutdown
     redis_settings = RedisSettings.from_dsn(get_settings().upstash_redis_url) if get_settings().upstash_redis_url else RedisSettings()
-    max_jobs = 2
+    max_jobs = get_settings().max_concurrent_ingestions
     job_timeout = 600
     keep_result = 60

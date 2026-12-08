@@ -2,6 +2,7 @@ from functools import lru_cache
 import base64
 from urllib.parse import urlparse, urlunparse
 
+from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -17,7 +18,14 @@ class Settings(BaseSettings):
     embedding_dimension: int = 384
     cors_origins: str = "http://localhost:5173"
     upload_dir: str = "temp_uploads"
-    max_upload_bytes: int = 20 * 1024 * 1024
+    max_upload_bytes: int = Field(default=20 * 1024 * 1024, gt=0)
+    room_max_files: int = Field(default=10, gt=0)
+    room_max_storage_bytes: int = Field(default=100 * 1024 * 1024, gt=0)
+    room_max_queued_uploads: int = Field(default=3, gt=0)
+    max_concurrent_uploads: int = Field(default=5, gt=0)
+    max_concurrent_ingestions: int = Field(default=2, gt=0)
+    max_concurrent_questions: int = Field(default=4, gt=0)
+    max_concurrent_questions_per_room: int = Field(default=2, gt=0)
     room_limit: int = 10
     anonymous_room_ttl_hours: int = 3
     clerk_publishable_key: str | None = None
