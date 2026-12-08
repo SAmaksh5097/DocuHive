@@ -9,7 +9,7 @@ from app.database import require_chunks_collection, require_rooms_collection
 from app.redis_client import publish_room_event
 
 logger = logging.getLogger(__name__)
-_EXPIRY_FILE = re.compile(r"^[A-Z0-9]{6}_(\d{10})_[0-9a-f]{32}\.pdf$")
+_EXPIRY_FILE = re.compile(r"^([A-Z0-9]{6})_(\d{10})_([0-9a-f]{32})\.pdf$")
 
 
 def _upload_dir() -> Path:
@@ -23,10 +23,23 @@ async def purge_expired_upload_files(now: datetime | None = None) -> int:
     directory = _upload_dir()
     if not directory.exists():
         return 0
+    try:
+        rooms = require_rooms_collection()
+    except RuntimeError:
+        rooms = None
     expired: list[Path] = []
     for path in directory.glob("*.pdf"):
         match = _EXPIRY_FILE.fullmatch(path.name)
-        if match and int(match.group(1)) <= int(now.timestamp()):
+        if not match or int(match.group(2)) > int(now.timestamp()):
+            continue
+        # A guest may claim a room while its PDF is still queued. Keep that
+        # file available to the worker after the original guest expiry time.
+        pending_claimed_room = await rooms.find_one({
+            "room_code": match.group(1),
+            "$or": [{"expires_at": {"$exists": False}}, {"expires_at": None}],
+            "uploaded_files": {"$elemMatch": {"id": match.group(3), "status": {"$in": ["queued", "processing"]}}},
+        }, {"_id": 1}) if rooms is not None else None
+        if pending_claimed_room is None:
             expired.append(path)
     for path in expired:
         await asyncio.to_thread(path.unlink, missing_ok=True)

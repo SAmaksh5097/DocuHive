@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Link, Navigate, useNavigate, useSearchParams } from 'react-router'
 import { ArrowLeft, ArrowRight, AtSign, LoaderCircle, UserRound } from 'lucide-react'
 import { motion } from 'motion/react'
@@ -7,10 +7,12 @@ import SiteFooter from '../components/SiteFooter.jsx'
 import ThemeToggle from '../components/ThemeToggle.jsx'
 import { createRoom, getErrorMessage, joinRoom } from '../services/api.js'
 import { createLocalRoom, saveLocalRoom } from '../services/localRooms.js'
+import { useAppAuth } from '../auth/useAppAuth.js'
 
 export default function IdentityPage({ theme, onToggleTheme }) {
   const [params] = useSearchParams()
   const navigate = useNavigate()
+  const { isSignedIn, user } = useAppAuth()
   const action = params.get('action')
   const value = params.get('value') || ''
   const [name, setName] = useState(localStorage.getItem('folio_display_name') || '')
@@ -19,6 +21,17 @@ export default function IdentityPage({ theme, onToggleTheme }) {
   const [error, setError] = useState('')
   const validAction = action === 'create' || action === 'join'
   const validValue = action === 'create' ? value.trim().length > 0 : /^[A-Z0-9]{6}$/.test(value.toUpperCase())
+
+  useEffect(() => {
+    if (!isSignedIn || !user) return
+    const primaryEmail = user.primaryEmailAddress?.emailAddress || user.emailAddresses?.[0]?.emailAddress || ''
+    const fullName = user.fullName || [user.firstName, user.lastName].filter(Boolean).join(' ')
+    const timer = setTimeout(() => {
+      if (fullName) setName(fullName.slice(0, 40))
+      if (primaryEmail) setEmail(primaryEmail)
+    }, 0)
+    return () => clearTimeout(timer)
+  }, [isSignedIn, user])
 
   if (!validAction || !validValue) return <Navigate to="/" replace />
 
@@ -64,7 +77,7 @@ export default function IdentityPage({ theme, onToggleTheme }) {
         <div className="identity-icon"><UserRound size={22} /></div>
         <p className="eyebrow">{action === 'create' ? 'STARTING A NEW SPACE' : 'JOINING YOUR GROUP'}</p>
         <h1>Let’s get you<br /><span>into the room.</span></h1>
-        <p className="identity-copy">No account needed—rooms last 3 hours without login. Log in to make rooms permanent (coming soon).</p>
+        <p className="identity-copy">{isSignedIn ? 'Your new room will stay in your account.' : <>No account needed—guest rooms last 3 hours. <Link to={`/sign-in?redirect_url=${encodeURIComponent(window.location.pathname + window.location.search)}`}>Sign in</Link> to create a room that stays in your account.</>}</p>
         <div className="selected-room"><span>{action === 'create' ? 'ROOM NAME' : 'ROOM CODE'}</span><strong>{value}</strong></div>
         <form onSubmit={handleSubmit} className="identity-form">
           <label htmlFor="display-name">Your name</label>

@@ -6,6 +6,13 @@ const api = axios.create({
   headers: { 'Content-Type': 'application/json' },
   timeout: 30000,
 })
+let tokenGetter = null
+export function setTokenGetter(getToken) { tokenGetter = getToken }
+api.interceptors.request.use(async (config) => {
+  const token = await tokenGetter?.()
+  if (token) config.headers.Authorization = `Bearer ${token}`
+  return config
+})
 const ROOM_CONNECT_TIMEOUT_MS = 4000
 
 export function getErrorMessage(error) {
@@ -19,6 +26,16 @@ export async function createRoom(roomName, displayName, email) {
 
 export async function joinRoom(roomCode, displayName, email) {
   const { data } = await api.post(`/rooms/${encodeURIComponent(roomCode)}/join`, { display_name: displayName, email }, { timeout: ROOM_CONNECT_TIMEOUT_MS })
+  return data
+}
+
+export async function claimRoom(roomCode) {
+  const { data } = await api.post(`/rooms/${encodeURIComponent(roomCode)}/claim`)
+  return data
+}
+
+export async function getMyRooms() {
+  const { data } = await api.get('/rooms/mine')
   return data
 }
 

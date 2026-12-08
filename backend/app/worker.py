@@ -23,10 +23,10 @@ async def process_pdf_job(ctx: dict, room_code: str, file_id: str, file_path: st
             "room_code": room_code,
             "uploaded_files": {"$elemMatch": {"id": file_id, "status": {"$ne": "deleting"}}},
         }, {"_id": 0, "expires_at": 1})
-        if room is None or room.get("expires_at") is None or room["expires_at"] <= datetime.now(timezone.utc):
+        if room is None or (room.get("expires_at") is not None and room["expires_at"] <= datetime.now(timezone.utc)):
             logger.info("Skipping PDF job for expired room or deleted document %s/%s", room_code, file_id)
             return
-        expires_at = room["expires_at"]
+        expires_at = room.get("expires_at")
         await rooms.update_one(
             {"room_code": room_code, "uploaded_files.id": file_id},
             {"$set": {"uploaded_files.$.status": "processing", "uploaded_files.$.started_at": datetime.now(timezone.utc)}},
@@ -44,12 +44,13 @@ async def process_pdf_job(ctx: dict, room_code: str, file_id: str, file_path: st
         # Do not let a long-running ingestion recreate chunks after room expiry.
         active_room = await rooms.find_one({
             "room_code": room_code,
-            "expires_at": {"$gt": datetime.now(timezone.utc)},
+            "$or": [{"expires_at": {"$gt": datetime.now(timezone.utc)}}, {"expires_at": {"$exists": False}}, {"expires_at": None}],
             "uploaded_files": {"$elemMatch": {"id": file_id, "status": {"$ne": "deleting"}}},
-        }, {"_id": 0, "room_code": 1})
+        }, {"_id": 0, "room_code": 1, "expires_at": 1})
         if active_room is None:
             logger.info("Discarding processed PDF because room %s or document %s was deleted", room_code, file_id)
             return
+        expires_at = active_room.get("expires_at")
 
         now = datetime.now(timezone.utc)
         documents = [
@@ -61,11 +62,18 @@ async def process_pdf_job(ctx: dict, room_code: str, file_id: str, file_path: st
                 "text": chunk["text"],
                 "embedding": vector,
                 "created_at": now,
-                "expires_at": expires_at,
+                **({"expires_at": expires_at} if expires_at else {}),
             }
             for chunk, vector in zip(parsed, vectors, strict=True)
         ]
         await chunks_collection.insert_many(documents)
+        # Reconcile a claim or expiry that happened while chunks were inserted.
+        latest_room = await rooms.find_one({"room_code": room_code}, {"_id": 0, "expires_at": 1})
+        if latest_room is None:
+            await chunks_collection.delete_many({"room_code": room_code, "file_id": file_id})
+            return
+        if latest_room.get("expires_at") is None:
+            await chunks_collection.update_many({"room_code": room_code, "file_id": file_id}, {"$unset": {"expires_at": ""}})
         completed = await rooms.update_one(
             {
                 "room_code": room_code,

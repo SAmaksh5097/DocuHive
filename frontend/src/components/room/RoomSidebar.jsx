@@ -1,14 +1,16 @@
 import { useEffect, useRef, useState } from 'react'
 import { ArrowLeft, Check, Copy, FileText, FolderOpen, LayoutDashboard, Plus, Sparkles, Trash2, Users } from 'lucide-react'
 import Brand from '../Brand.jsx'
+import { clerkEnabled } from '../../auth/config.js'
 
-export default function RoomSidebar({ room, roomCode, displayName, onUpload, onDeleteDocument, deletingDocumentId, uploading }) {
+export default function RoomSidebar({ room, roomCode, displayName, onUpload, onDeleteDocument, deletingDocumentId, uploading, isSignedIn, onClaim }) {
   const inputRef = useRef(null)
   const [copied, setCopied] = useState(false)
-  const [clock, setClock] = useState(Date.now())
+  const [clock, setClock] = useState(0)
   useEffect(() => {
+    const initial = setTimeout(() => setClock(Date.now()), 0)
     const timer = setInterval(() => setClock(Date.now()), 30_000)
-    return () => clearInterval(timer)
+    return () => { clearTimeout(initial); clearInterval(timer) }
   }, [])
   const files = room.documents || room.files || []
   const expiresAt = room.expires_at ? Date.parse(room.expires_at) : NaN
@@ -21,7 +23,7 @@ export default function RoomSidebar({ room, roomCode, displayName, onUpload, onD
   }
   return <aside className="room-sidebar">
     <div className="sidebar-brand-row"><Brand /><a href="/" className="icon-button" aria-label="Back home"><ArrowLeft size={18} /></a></div>
-    <div className="sidebar-room"><p className="eyebrow">YOUR ROOM</p><h1>{room.room_name || room.name || 'Study room'}</h1><div className="room-code-box"><div><span>ROOM CODE</span><strong>{roomCode}</strong></div><button onClick={copyCode} aria-label="Copy room code">{copied ? <Check size={15} /> : <Copy size={15} />}</button></div><p className="share-hint">Share this code with your group to bring them in.</p>{remainingMinutes !== null && <p className="room-validity" aria-live="polite"><span>ROOM VALIDITY</span><strong>{remainingMinutes > 0 ? `${Math.floor(remainingMinutes / 60)}h ${remainingMinutes % 60}m remaining` : 'Expired'}</strong><small>Room and its data are deleted after 3 hours.</small></p>}</div>
+    <div className="sidebar-room"><p className="eyebrow">YOUR ROOM</p><h1>{room.room_name || room.name || 'Study room'}</h1><div className="room-code-box"><div><span>ROOM CODE</span><strong>{roomCode}</strong></div><button onClick={copyCode} aria-label="Copy room code">{copied ? <Check size={15} /> : <Copy size={15} />}</button></div><p className="share-hint">Share this code with your group to bring them in.</p>{remainingMinutes !== null && <p className="room-validity" aria-live="polite"><span>ROOM VALIDITY</span><strong>{remainingMinutes > 0 ? `${Math.floor(remainingMinutes / 60)}h ${remainingMinutes % 60}m remaining` : 'Expired'}</strong><small>Room and its data are deleted after 3 hours.</small></p>}{room.access_mode === 'anonymous' && !room.offline && (isSignedIn ? <button className="button button-primary claim-room" onClick={onClaim}>Save room to my account</button> : clerkEnabled() && <a className="button button-primary claim-room" href={`/sign-in?redirect_url=${encodeURIComponent(`/room/${roomCode}`)}`}>Sign in to save this room</a>)}</div>
     <div className="sidebar-content">
     <section className="sidebar-overview"><div className="section-title"><span><LayoutDashboard size={15} /> OVERVIEW</span></div><p>{room.overview || 'A shared space for your group to study from the same documents.'}</p><div className="overview-stats"><span><Users size={13} /> {people.length} {people.length === 1 ? 'person' : 'people'}</span><span><FileText size={13} /> {files.length} {files.length === 1 ? 'document' : 'documents'}</span></div></section>
     <section className="people-panel"><div className="section-title"><span><Users size={15} /> PEOPLE</span><span className="count-badge">{people.length}</span></div><div className="people-list">{people.map((person, index) => { const personName = typeof person === 'string' ? person : person.display_name || person.name || (person.email === localStorage.getItem('folio_email') ? displayName : 'Room member'); return <div className="person-row" key={person.id || person.email || `${personName}-${index}`}><span className="person-avatar">{personName[0]?.toUpperCase() || 'U'}</span><span>{personName}<small>{personName === displayName ? 'You' : 'In this room'}</small></span><i /></div> })}</div></section>

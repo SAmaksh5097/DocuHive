@@ -5,12 +5,14 @@ import { motion } from 'motion/react'
 import RoomSidebar from '../components/room/RoomSidebar.jsx'
 import ChatPanel from '../components/room/ChatPanel.jsx'
 import SiteFooter from '../components/SiteFooter.jsx'
-import { askQuestion, deleteDocument, getErrorMessage, getRoom, getRoomEventsUrl, uploadDocument } from '../services/api.js'
+import { askQuestion, claimRoom, deleteDocument, getErrorMessage, getRoom, getRoomEventsUrl, uploadDocument } from '../services/api.js'
 import { getLocalRoom, removeLocalRoom, saveLocalRoom } from '../services/localRooms.js'
+import { useAppAuth } from '../auth/useAppAuth.js'
 
 export default function RoomPage({ theme, onToggleTheme }) {
   const { roomCode = '' } = useParams()
   const navigate = useNavigate()
+  const { isSignedIn } = useAppAuth()
   const [room, setRoom] = useState(null)
   const [loading, setLoading] = useState(true)
   const [expired, setExpired] = useState(false)
@@ -148,13 +150,22 @@ export default function RoomPage({ theme, onToggleTheme }) {
       setMessages((current) => [...current, { role: 'assistant', content: `I couldn’t reach the room assistant. ${getErrorMessage(requestError)}`, id: `${Date.now()}-assistant` }])
     } finally { setSending(false) }
   }
+  const handleClaim = async () => {
+    try {
+      const claimed = await claimRoom(roomCode.toUpperCase())
+      setRoom(claimed)
+      setNotice('This room is now saved to your account.')
+    } catch (requestError) {
+      setNotice(`Could not save this room. ${getErrorMessage(requestError)}`)
+    }
+  }
   if (expired) return <div className="room-page" id="top"><div className="room-error"><div className="error-mark"><LoaderCircle size={23} /></div><p className="eyebrow">ROOM EXPIRED</p><h1>This room’s 3-hour session has ended.</h1><p>Its documents and room data have been removed. Create a new room to continue.</p><button className="button button-dark" onClick={() => navigate('/')}>Back to home</button></div><SiteFooter /></div>
   if (loading) return <div className="room-page" id="top"><div className="room-loading"><LoaderCircle size={25} className="spin" /><p>Opening your room…</p></div><SiteFooter /></div>
   const roomData = room || {}
   return <div className="room-page" id="top">
     <motion.div className="room-layout" initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ duration: .3 }}>
-    <RoomSidebar room={roomData} roomCode={roomCode.toUpperCase()} displayName={displayName} onUpload={handleUpload} onDeleteDocument={handleDeleteDocument} deletingDocumentId={deletingDocumentId} uploading={uploading} />
-      <main className="room-main"><ChatPanel roomName={roomData.room_name || roomData.name || 'this room'} messages={messages} onAsk={handleAsk} sending={sending} hasSources={(roomData.documents || roomData.files || []).length > 0} offline={offline} theme={theme} onToggleTheme={onToggleTheme} />{notice && <div className="toast-notice" role="status">{notice}<button onClick={() => setNotice('')} aria-label="Dismiss">×</button></div>}</main>
+      <RoomSidebar room={roomData} roomCode={roomCode.toUpperCase()} displayName={displayName} onUpload={handleUpload} onDeleteDocument={handleDeleteDocument} deletingDocumentId={deletingDocumentId} uploading={uploading} isSignedIn={isSignedIn} onClaim={handleClaim} />
+      <main className="room-main"><ChatPanel messages={messages} onAsk={handleAsk} sending={sending} hasSources={(roomData.documents || roomData.files || []).length > 0} offline={offline} theme={theme} onToggleTheme={onToggleTheme} />{notice && <div className="toast-notice" role="status">{notice}<button onClick={() => setNotice('')} aria-label="Dismiss">×</button></div>}</main>
     </motion.div>
     <SiteFooter />
   </div>

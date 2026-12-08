@@ -20,7 +20,7 @@ function getRandomSuggestions() {
   return shuffled.slice(0, 3)
 }
 
-export default function ChatPanel({ roomName, messages, onAsk, sending, hasSources, offline = false, theme, onToggleTheme }) {
+export default function ChatPanel({ messages, onAsk, sending, hasSources, offline = false, theme, onToggleTheme }) {
   const [question, setQuestion] = useState('')
   const [fontSize, setFontSize] = useState(MIN_FONT_SIZE)
   const [visibleSuggestions] = useState(getRandomSuggestions)

@@ -4,6 +4,8 @@ import { BrowserRouter, Navigate, Route, Routes } from 'react-router'
 import HomePage from './pages/HomePage.jsx'
 import IdentityPage from './pages/IdentityPage.jsx'
 import RoomPage from './pages/RoomPage.jsx'
+import AuthPage from './pages/AuthPage.jsx'
+import { AuthProvider } from './auth/AuthContext.jsx'
 
 export default function App() {
   const [theme, setTheme] = useState(() => localStorage.getItem('docuhive_theme') || 'light')
@@ -55,13 +57,15 @@ export default function App() {
   }
 
   return (
-    <BrowserRouter>
+    <AuthProvider><BrowserRouter>
       <Routes>
         <Route path="/" element={<HomePage theme={theme} onToggleTheme={toggleTheme} />} />
         <Route path="/continue" element={<IdentityPage theme={theme} onToggleTheme={toggleTheme} />} />
         <Route path="/room/:roomCode" element={<RoomPage theme={theme} onToggleTheme={toggleTheme} />} />
+        <Route path="/sign-in/*" element={<AuthPage mode="sign-in" />} />
+        <Route path="/sign-up/*" element={<AuthPage mode="sign-up" />} />
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>
-    </BrowserRouter>
+    </BrowserRouter></AuthProvider>
   )
 }

@@ -7,11 +7,11 @@ The backend runs as two processes:
 
 MongoDB Atlas stores room metadata and room-tagged chunks. Groq is the cloud LLM provider in this initial integration. FastEmbed produces 384-dimensional embeddings locally with `BAAI/bge-small-en-v1.5`.
 
-Rooms created without sign-in are anonymous and expire three hours after creation (`ANONYMOUS_ROOM_TTL_HOURS`, default `3`). Expiration is absolute and is not extended by activity. MongoDB TTL indexes remove room metadata and document chunks, while the API lifecycle worker cascades chunk cleanup and removes temporary queued PDFs. Room endpoints reject expired rooms immediately. The `access_mode` and `owner_id` fields reserve a path for future signed-in rooms; sign-in is not implemented yet.
+Rooms created without sign-in are anonymous and expire three hours after creation (`ANONYMOUS_ROOM_TTL_HOURS`, default `3`). Clerk-authenticated rooms are account-owned and do not expire; use `POST /api/rooms/{room_code}/claim` to save a current guest room. Authenticated users can list their saved rooms at `GET /api/rooms/mine`. Room ownership is taken from the verified Clerk session token, never from request data. The API verifies session tokens against the configured Clerk issuer and JWKS URL.
 
 ## Configure services
 
-Copy `.env.example` to `.env`, then fill in MongoDB Atlas, Upstash, and Groq values. Keep the `.env` file private. `UPSTASH_REDIS_URL` must use the TLS `rediss://` connection URL.
+Copy `.env.example` to `.env`, then fill in MongoDB Atlas, Upstash, Groq, and the Clerk publishable key. The backend derives the Clerk issuer and JWKS endpoint from that key. Keep `.env` private. `UPSTASH_REDIS_URL` must use the TLS `rediss://` connection URL. Set `CLERK_AUTHORIZED_PARTIES` to the exact browser origin(s) for your frontend. No Clerk secret key is required by this API.
 
 The API can start without credentials so its health endpoint and OpenAPI page remain available, but database, upload, chat, and event operations return a configuration error until their dependency is set up.
 
@@ -57,6 +57,8 @@ Every vector query includes `room_code` as a mandatory `$vectorSearch.filter`. C
 ## API routes
 
 - `POST /api/rooms` — create a room (maximum 10 rooms)
+- `GET /api/rooms/mine` — list the signed-in user's permanent rooms
+- `POST /api/rooms/{room_code}/claim` — save an active guest room to the signed-in user's account
 - `POST /api/rooms/{room_code}/join` — join without authentication; names are de-duplicated
 - `GET /api/rooms/{room_code}` — room metadata, members, and upload statuses
 - `GET /api/rooms/{room_code}/events` — Redis-backed SSE room events

@@ -42,7 +42,7 @@ async def upload_pdf(room_code: str, file: UploadFile = File(...), uploaded_by: 
         raise HTTPException(status_code=404, detail="Room not found.")
     now = datetime.now(timezone.utc)
     expires_at = room.get("expires_at")
-    if expires_at is None or expires_at <= now:
+    if expires_at is not None and expires_at <= now:
         raise HTTPException(status_code=410, detail="This room has expired.")
     original_name = (file.filename or "document.pdf").replace("\\", "/").split("/")[-1].strip()
     if not original_name.lower().endswith(".pdf"):
@@ -68,7 +68,8 @@ async def upload_pdf(room_code: str, file: UploadFile = File(...), uploaded_by: 
     if not upload_dir.is_absolute():
         upload_dir = Path(__file__).resolve().parents[2] / upload_dir
     upload_dir.mkdir(parents=True, exist_ok=True)
-    file_path = upload_dir / f"{code}_{int(expires_at.timestamp())}_{file_id}.pdf"
+    cleanup_timestamp = int(expires_at.timestamp()) if expires_at else 9_999_999_999
+    file_path = upload_dir / f"{code}_{cleanup_timestamp}_{file_id}.pdf"
     await asyncio.to_thread(file_path.write_bytes, content)
     file_record = {
         "id": file_id,
@@ -82,7 +83,6 @@ async def upload_pdf(room_code: str, file: UploadFile = File(...), uploaded_by: 
     try:
         job_id = await enqueue_pdf_job(
             room_code=code, file_id=file_id, file_path=str(file_path), file_name=original_name,
-            expires_in_seconds=int((expires_at - now).total_seconds()),
         )
     except Exception as exc:
         logger.exception("Could not enqueue PDF for room %s", code)
@@ -101,7 +101,11 @@ async def delete_document(room_code: str, file_id: str):
         raise HTTPException(status_code=422, detail="Document ID is invalid.")
     rooms = _rooms()
     chunks = require_chunks_collection()
-    room_filter = {"room_code": code, "expires_at": {"$gt": datetime.now(timezone.utc)}}
+    now = datetime.now(timezone.utc)
+    room_filter = {
+        "room_code": code,
+        "$or": [{"expires_at": {"$gt": now}}, {"expires_at": {"$exists": False}}, {"expires_at": None}],
+    }
     room = await rooms.find_one(room_filter, {"_id": 0, "uploaded_files.id": 1})
     if room is None:
         raise HTTPException(status_code=404, detail="Room not found or expired.")
@@ -136,7 +140,7 @@ async def chat(room_code: str, payload: ChatRequest):
     room = await _rooms().find_one({"room_code": code}, {"_id": 0, "room_code": 1, "expires_at": 1})
     if room is None:
         raise HTTPException(status_code=404, detail="Room not found.")
-    if room.get("expires_at") is None or room["expires_at"] <= datetime.now(timezone.utc):
+    if room.get("expires_at") is not None and room["expires_at"] <= datetime.now(timezone.utc):
         raise HTTPException(status_code=410, detail="This room has expired.")
     try:
         return await answer_room_question(code, payload.question)

@@ -6,12 +6,14 @@ import secrets
 from datetime import datetime, timedelta, timezone
 from typing import AsyncIterator
 
-from fastapi import APIRouter, HTTPException, Request
+from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import StreamingResponse
+from pymongo import ReturnDocument
 from pymongo.errors import DuplicateKeyError
 
 from app.config import get_settings
-from app.database import require_rooms_collection
+from app.auth import current_user, require_user
+from app.database import require_chunks_collection, require_rooms_collection
 from app.models import CreateRoomRequest, JoinRoomRequest
 import app.redis_client as redis_service
 
@@ -49,14 +51,14 @@ def _room_payload(room: dict) -> dict:
 
 
 @router.post("")
-async def create_room(payload: CreateRoomRequest):
+async def create_room(payload: CreateRoomRequest, user: dict | None = Depends(current_user)):
     rooms = _rooms()
     settings = get_settings()
     async with _room_creation_lock:
         if await rooms.count_documents({}) >= settings.room_limit:
             raise HTTPException(status_code=409, detail=f"The {settings.room_limit}-room capacity has been reached.")
         now = datetime.now(timezone.utc)
-        expires_at = now + timedelta(hours=settings.anonymous_room_ttl_hours)
+        expires_at = None if user else now + timedelta(hours=settings.anonymous_room_ttl_hours)
         room = {
             "room_code": "",
             "room_name": payload.room_name,
@@ -64,8 +66,8 @@ async def create_room(payload: CreateRoomRequest):
             "created_at": now,
             "expires_at": expires_at,
             # Reserved for future signed-in rooms; current rooms are anonymous.
-            "access_mode": "anonymous",
-            "owner_id": None,
+            "access_mode": "account" if user else "anonymous",
+            "owner_id": user["id"] if user else None,
             "members": [payload.display_name],
             "member_details": [{"display_name": payload.display_name, "email": str(payload.email), "joined_at": now}],
             "uploaded_files": [],
@@ -83,6 +85,33 @@ async def create_room(payload: CreateRoomRequest):
 
     await redis_service.publish_room_event(room["room_code"], "room_created", {"room_code": room["room_code"], "room_name": room["room_name"]})
     return _room_payload(room)
+
+
+@router.get("/mine")
+async def list_my_rooms(user: dict = Depends(require_user)):
+    cursor = _rooms().find({"owner_id": user["id"]}).sort("created_at", -1)
+    return [_room_payload(room) async for room in cursor]
+
+
+@router.post("/{room_code}/claim")
+async def claim_room(room_code: str, user: dict = Depends(require_user)):
+    code = room_code.upper()
+    if not _ROOM_CODE_PATTERN.fullmatch(code):
+        raise HTTPException(status_code=422, detail="Room code must contain 6 letters or numbers.")
+    rooms = _rooms()
+    now = datetime.now(timezone.utc)
+    claimed = await rooms.find_one_and_update(
+        {"room_code": code, "access_mode": "anonymous", "owner_id": None, "expires_at": {"$gt": now}},
+        {"$set": {"access_mode": "account", "owner_id": user["id"]}, "$unset": {"expires_at": ""}},
+        return_document=ReturnDocument.AFTER,
+    )
+    if claimed is None:
+        room = await rooms.find_one({"room_code": code})
+        if room is None:
+            raise HTTPException(status_code=404, detail="Room not found.")
+        raise HTTPException(status_code=409, detail="This room has expired or is already claimed.")
+    await require_chunks_collection().update_many({"room_code": code}, {"$unset": {"expires_at": ""}})
+    return _room_payload(claimed)
 
 
 @router.post("/{room_code}/join")
