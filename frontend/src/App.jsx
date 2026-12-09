@@ -6,7 +6,7 @@ import IdentityPage from './pages/IdentityPage.jsx'
 import RoomPage from './pages/RoomPage.jsx'
 import AuthPage from './pages/AuthPage.jsx'
 import { AuthProvider } from './auth/AuthContext.jsx'
-
+import { Analytics } from "@vercel/analytics/react"
 export default function App() {
   const [theme, setTheme] = useState(() => localStorage.getItem('docuhive_theme') || 'light')
   useEffect(() => {
@@ -58,6 +58,7 @@ export default function App() {
 
   return (
     <AuthProvider><BrowserRouter>
+      <Analytics/>
       <Routes>
         <Route path="/" element={<HomePage theme={theme} onToggleTheme={toggleTheme} />} />
         <Route path="/continue" element={<IdentityPage theme={theme} onToggleTheme={toggleTheme} />} />
