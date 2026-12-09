@@ -17,6 +17,7 @@ export default function RoomPage({ theme, onToggleTheme }) {
   const [loading, setLoading] = useState(true)
   const [expired, setExpired] = useState(false)
   const [offline, setOffline] = useState(new URLSearchParams(window.location.search).get('offline') === '1')
+  const [backendConnecting, setBackendConnecting] = useState(true)
   const [notice, setNotice] = useState('')
   const [uploading, setUploading] = useState(false)
   const [deletingDocumentId, setDeletingDocumentId] = useState(null)
@@ -36,6 +37,7 @@ export default function RoomPage({ theme, onToggleTheme }) {
       const result = await getRoom(roomCode.toUpperCase())
       setRoom(result)
       setOffline(false)
+      setBackendConnecting(false)
     }
     catch (requestError) {
       if ([404, 410].includes(requestError.response?.status)) {
@@ -55,10 +57,33 @@ export default function RoomPage({ theme, onToggleTheme }) {
       saveLocalRoom(local)
       setRoom(local)
       setOffline(true)
+      setBackendConnecting(true)
     }
     finally { if (showLoading) setLoading(false) }
   }, [displayName, offline, roomCode])
   useEffect(() => { loadRoom() }, [loadRoom])
+  useEffect(() => {
+    if (!offline || expired) return undefined
+    let active = true
+    let timer
+    const reconnect = async () => {
+      try {
+        const result = await getRoom(roomCode.toUpperCase())
+        if (!active) return
+        setRoom(result)
+        setOffline(false)
+        setBackendConnecting(false)
+      } catch (requestError) {
+        if (!active) return
+        if ([404, 410].includes(requestError.response?.status)) return
+        setBackendConnecting(true)
+      } finally {
+        if (active) timer = setTimeout(reconnect, 2000)
+      }
+    }
+    reconnect()
+    return () => { active = false; clearTimeout(timer) }
+  }, [expired, offline, roomCode])
   useEffect(() => {
     if (!room?.expires_at) return undefined
     const remaining = Date.parse(room.expires_at) - Date.now()
@@ -165,7 +190,7 @@ export default function RoomPage({ theme, onToggleTheme }) {
   return <div className="room-page" id="top">
     <motion.div className="room-layout" initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ duration: .3 }}>
       <RoomSidebar room={roomData} roomCode={roomCode.toUpperCase()} displayName={displayName} onUpload={handleUpload} onDeleteDocument={handleDeleteDocument} deletingDocumentId={deletingDocumentId} uploading={uploading} isSignedIn={isSignedIn} onClaim={handleClaim} />
-      <main className="room-main"><ChatPanel messages={messages} onAsk={handleAsk} sending={sending} hasSources={(roomData.documents || roomData.files || []).length > 0} offline={offline} theme={theme} onToggleTheme={onToggleTheme} />{notice && <div className="toast-notice" role="status">{notice}<button onClick={() => setNotice('')} aria-label="Dismiss">×</button></div>}</main>
+      <main className="room-main"><ChatPanel messages={messages} onAsk={handleAsk} sending={sending} hasSources={(roomData.documents || roomData.files || []).length > 0} offline={offline} backendConnecting={backendConnecting} theme={theme} onToggleTheme={onToggleTheme} />{notice && <div className="toast-notice" role="status">{notice}<button onClick={() => setNotice('')} aria-label="Dismiss">×</button></div>}</main>
     </motion.div>
     <SiteFooter />
   </div>

@@ -208,3 +208,10 @@ html{scroll-behavior:smooth}
 .chat-panel .message-content{font-size:var(--chat-font-size,12px)}
 .chat-panel .message-content code{font-size:.92em}
 .chat-panel .message-content h1,.chat-panel .message-content h2,.chat-panel .message-content h3{font-size:1.25em}
+.connection-spinner{vertical-align:-2px;margin-right:4px;color:#8a9a82}
+.upload-spotlight{padding:13px 0;border-bottom:1px solid var(--line)}
+.upload-spotlight-button{border:1px solid #cbdac5;background:var(--green-soft);min-height:48px;padding:9px 11px;color:var(--ink)}
+.upload-spotlight-button .upload-plus{width:30px;height:30px}
+.upload-spotlight-button small{color:var(--muted)}
+@media(max-width:760px){.upload-spotlight{grid-column:3;grid-row:1;padding:0;border:0}.upload-spotlight-button{width:auto;min-height:38px;padding:5px 8px;gap:6px;border-radius:8px}.upload-spotlight-button .upload-plus{width:25px;height:25px}.upload-spotlight-button>span:not(.upload-plus){display:block;font-size:10px;white-space:nowrap}.upload-spotlight-button small,.sidebar-section{display:none}}
+@media(max-width:460px){.upload-spotlight-button{padding:4px 6px;gap:4px}.upload-spotlight-button .upload-plus{width:23px;height:23px}.upload-spotlight-button>span:not(.upload-plus){font-size:9px}}
