@@ -29,6 +29,7 @@ export default function ChatPanel({ messages, onAsk, onUpload, onOpenRoomMenu, u
   const [question, setQuestion] = useState('')
   const [fontSize, setFontSize] = useState(MIN_FONT_SIZE)
   const [backendWaitMessage, setBackendWaitMessage] = useState(-1)
+  const [backendTimedOut, setBackendTimedOut] = useState(false)
   const [draggingPdf, setDraggingPdf] = useState(false)
   const [visibleSuggestions] = useState(getRandomSuggestions)
   const endRef = useRef(null)
@@ -36,9 +37,14 @@ export default function ChatPanel({ messages, onAsk, onUpload, onOpenRoomMenu, u
   useEffect(() => {
     if (!backendConnecting) {
       setBackendWaitMessage(-1)
+      setBackendTimedOut(false)
       return undefined
     }
     let rotateTimer
+    const timeoutTimer = setTimeout(() => {
+      clearInterval(rotateTimer)
+      setBackendTimedOut(true)
+    }, 120000)
     const revealTimer = setTimeout(() => {
       setBackendWaitMessage(0)
       rotateTimer = setInterval(() => {
@@ -47,6 +53,7 @@ export default function ChatPanel({ messages, onAsk, onUpload, onOpenRoomMenu, u
     }, 10000)
     return () => {
       clearTimeout(revealTimer)
+      clearTimeout(timeoutTimer)
       clearInterval(rotateTimer)
     }
   }, [backendConnecting])
@@ -62,7 +69,7 @@ export default function ChatPanel({ messages, onAsk, onUpload, onOpenRoomMenu, u
     if (file && !uploading) onUpload(file)
   }
   return <section className="chat-panel" style={{ '--chat-font-size': `${fontSize}px` }}>
-    <header className="chat-header"><button className="mobile-chat-menu-button" type="button" aria-label="Open room menu" onClick={onOpenRoomMenu}><Menu size={21} /></button><div className="chat-heading"><span className="bot-avatar"><Sparkles size={17} /></span><div><h2>Room assistant</h2><p aria-live="polite">{backendConnecting ? <><LoaderCircle size={11} className="spin connection-spinner" /> {backendWaitMessage < 0 ? 'Connecting to backend' : BACKEND_WAIT_MESSAGES[backendWaitMessage]}</> : <><span className={offline ? 'offline-dot' : 'online-dot'} /> {offline ? 'Local preview · backend offline' : hasSources ? 'Grounded in this room’s sources' : 'Waiting for your first source'}</>}</p></div></div><div className="chat-header-actions"><div className="chat-text-size" role="group" aria-label={`Message text size, ${MIN_FONT_SIZE} to ${MAX_FONT_SIZE} pixels`}><button type="button" onClick={() => setFontSize((size) => Math.max(MIN_FONT_SIZE, size - FONT_SIZE_STEP))} disabled={fontSize === MIN_FONT_SIZE} aria-label="Decrease message text size"><Minus size={14} /></button><output aria-live="polite">{fontSize}px</output><button type="button" onClick={() => setFontSize((size) => Math.min(MAX_FONT_SIZE, size + FONT_SIZE_STEP))} disabled={fontSize === MAX_FONT_SIZE} aria-label="Increase message text size"><Plus size={14} /></button></div><ThemeToggle theme={theme} onToggle={onToggleTheme} /></div></header>
+    <header className="chat-header"><button className="mobile-chat-menu-button" type="button" aria-label="Open room menu" onClick={onOpenRoomMenu}><Menu size={21} /></button><div className="chat-heading"><span className="bot-avatar"><Sparkles size={17} /></span><div><h2>Room assistant</h2><p aria-live="polite">{backendConnecting ? backendTimedOut ? 'Backend unavailable. Please try another room.' : <><LoaderCircle size={11} className="spin connection-spinner" /> {backendWaitMessage < 0 ? 'Connecting to backend' : BACKEND_WAIT_MESSAGES[backendWaitMessage]}</> : <><span className={offline ? 'offline-dot' : 'online-dot'} /> {offline ? 'Local preview · backend offline' : hasSources ? 'Grounded in this room’s sources' : 'Waiting for your first source'}</>}</p></div></div><div className="chat-header-actions"><div className="chat-text-size" role="group" aria-label={`Message text size, ${MIN_FONT_SIZE} to ${MAX_FONT_SIZE} pixels`}><button type="button" onClick={() => setFontSize((size) => Math.max(MIN_FONT_SIZE, size - FONT_SIZE_STEP))} disabled={fontSize === MIN_FONT_SIZE} aria-label="Decrease message text size"><Minus size={14} /></button><output aria-live="polite">{fontSize}px</output><button type="button" onClick={() => setFontSize((size) => Math.min(MAX_FONT_SIZE, size + FONT_SIZE_STEP))} disabled={fontSize === MAX_FONT_SIZE} aria-label="Increase message text size"><Plus size={14} /></button></div><ThemeToggle theme={theme} onToggle={onToggleTheme} /></div></header>
     <div className={`chat-scroll${draggingPdf ? ' chat-drop-active' : ''}`} onDragEnter={(event) => { if (hasDraggedFiles(event)) { event.preventDefault(); setDraggingPdf(true) } }} onDragOver={(event) => { if (hasDraggedFiles(event)) event.preventDefault() }} onDragLeave={(event) => { if (!event.currentTarget.contains(event.relatedTarget)) setDraggingPdf(false) }} onDrop={handleDrop}>
       {draggingPdf && <div className="chat-drop-overlay" aria-hidden="true"><FileText size={25} /><strong>{uploading ? 'Adding PDF…' : 'Drop a PDF to add it to this room'}</strong></div>}
       {!messages.length ? <div className="welcome-state"><div className="welcome-orbit"><span className="orbit-dot orbit-one" /><span className="orbit-dot orbit-two" /><span className="welcome-icon"><Bot size={27} /></span></div><h2>What would you like<br />to figure out?</h2><p className="welcome-copy">Answers are based on the PDFs shared in this room.</p>
