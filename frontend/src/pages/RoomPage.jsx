@@ -9,12 +9,19 @@ import { askQuestion, claimRoom, deleteDocument, getErrorMessage, getRoom, getRo
 import { getLocalRoom, removeLocalRoom, saveLocalRoom } from '../services/localRooms.js'
 import { useAppAuth } from '../auth/useAppAuth.js'
 
+const LONG_LOAD_MESSAGES = [
+  'Hang on… we’re still on the free-tier backend 😅',
+  'Waking up the backend… it takes a little nap sometimes ☕',
+  'Almost there… the free tier is stretching its legs 🐢',
+]
+
 export default function RoomPage({ theme, onToggleTheme }) {
   const { roomCode = '' } = useParams()
   const navigate = useNavigate()
   const { isSignedIn } = useAppAuth()
   const [room, setRoom] = useState(null)
   const [loading, setLoading] = useState(true)
+  const [longLoadMessage, setLongLoadMessage] = useState(-1)
   const [expired, setExpired] = useState(false)
   const [offline, setOffline] = useState(new URLSearchParams(window.location.search).get('offline') === '1')
   const [backendConnecting, setBackendConnecting] = useState(true)
@@ -24,6 +31,23 @@ export default function RoomPage({ theme, onToggleTheme }) {
   const [sending, setSending] = useState(false)
   const [messages, setMessages] = useState([])
   const displayName = localStorage.getItem('folio_display_name') || 'Guest'
+  useEffect(() => {
+    if (!loading) {
+      setLongLoadMessage(-1)
+      return undefined
+    }
+    let rotateTimer
+    const revealTimer = setTimeout(() => {
+      setLongLoadMessage(0)
+      rotateTimer = setInterval(() => {
+        setLongLoadMessage((current) => (current + 1) % LONG_LOAD_MESSAGES.length)
+      }, 3000)
+    }, 10000)
+    return () => {
+      clearTimeout(revealTimer)
+      clearInterval(rotateTimer)
+    }
+  }, [loading])
   const loadRoom = useCallback(async ({ showLoading = true } = {}) => {
     if (showLoading) setLoading(true)
     const cachedRoom = getLocalRoom(roomCode)
@@ -185,7 +209,7 @@ export default function RoomPage({ theme, onToggleTheme }) {
     }
   }
   if (expired) return <div className="room-page" id="top"><div className="room-error"><div className="error-mark"><LoaderCircle size={23} /></div><p className="eyebrow">ROOM EXPIRED</p><h1>This room’s 3-hour session has ended.</h1><p>Its documents and room data have been removed. Create a new room to continue.</p><button className="button button-dark" onClick={() => navigate('/')}>Back to home</button></div><SiteFooter /></div>
-  if (loading) return <div className="room-page" id="top"><div className="room-loading"><LoaderCircle size={25} className="spin" /><p>Opening your room…</p></div><SiteFooter /></div>
+  if (loading) return <div className="room-page" id="top"><div className="room-loading"><LoaderCircle size={25} className="spin" /><p aria-live="polite">{longLoadMessage < 0 ? 'Opening your room…' : LONG_LOAD_MESSAGES[longLoadMessage]}</p></div><SiteFooter /></div>
   const roomData = room || {}
   return <div className="room-page" id="top">
     <motion.div className="room-layout" initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ duration: .3 }}>
