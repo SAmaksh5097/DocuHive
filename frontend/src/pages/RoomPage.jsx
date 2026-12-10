@@ -214,7 +214,7 @@ export default function RoomPage({ theme, onToggleTheme }) {
   return <div className="room-page" id="top">
     <motion.div className="room-layout" initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ duration: .3 }}>
       <RoomSidebar room={roomData} roomCode={roomCode.toUpperCase()} displayName={displayName} onUpload={handleUpload} onDeleteDocument={handleDeleteDocument} deletingDocumentId={deletingDocumentId} uploading={uploading} isSignedIn={isSignedIn} onClaim={handleClaim} />
-      <main className="room-main"><ChatPanel messages={messages} onAsk={handleAsk} sending={sending} hasSources={(roomData.documents || roomData.files || []).length > 0} offline={offline} backendConnecting={backendConnecting} theme={theme} onToggleTheme={onToggleTheme} />{notice && <div className="toast-notice" role="status">{notice}<button onClick={() => setNotice('')} aria-label="Dismiss">×</button></div>}</main>
+      <main className="room-main"><ChatPanel messages={messages} onAsk={handleAsk} onUpload={handleUpload} uploading={uploading} sending={sending} hasSources={(roomData.documents || roomData.files || []).length > 0} offline={offline} backendConnecting={backendConnecting} theme={theme} onToggleTheme={onToggleTheme} />{notice && <div className="toast-notice" role="status">{notice}<button onClick={() => setNotice('')} aria-label="Dismiss">×</button></div>}</main>
     </motion.div>
     <SiteFooter />
   </div>
